@@ -50,9 +50,9 @@ func TestEndToEndPipeline(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Codebook not created: %v", err)
 		}
-		// 12 byte header + 32 * (16+128+256) byte entries = 12812
-		if info.Size() != 12812 {
-			t.Errorf("Unexpected codebook size: %d, expected 12812", info.Size())
+		// 12 byte header + 32 * (16+128+256+4) byte entries = 12940 (DXCB v2: +4 byte tag mask)
+		if info.Size() != 12940 {
+			t.Errorf("Unexpected codebook size: %d, expected 12940", info.Size())
 		}
 
 		// Verify Magic

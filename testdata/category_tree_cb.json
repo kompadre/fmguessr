@@ -1,0 +1,146 @@
+{
+ "source": "cb.bin",
+ "dxcb_version": 2,
+ "patches": 90,
+ "rule": "category = first set tag bit (SoundTag order); Tags==0 -> Others; level order = tag-bit order, Others last",
+ "categories": [
+  {
+   "name": "percussion",
+   "count": 36,
+   "patches": [
+    "SIMMONS4MF",
+    "Hi-Hat 1",
+    "Triangle 2",
+    "Snare Snp1",
+    "Crasher 1",
+    "Hi-Hat 2",
+    "Cowbell 1",
+    "Cowbell 2",
+    "Agogobell1",
+    "Agogobell2",
+    "Quijada",
+    "Timpani  1",
+    "Timpani  2",
+    "China Gong",
+    "Syn.Gong",
+    "Tabla  2",
+    "Tomsweep",
+    "Boingo",
+    "Kick-SnrC2",
+    "Toms C3-C4",
+    "Snare Snap",
+    "Snare Shot",
+    "Open HiHat",
+    "Close Hat",
+    "Bass Drum1",
+    "Bass Drum2",
+    "W.Block 1",
+    "Finger Clp",
+    "Agogo",
+    "Hard Tamb",
+    "Soft Tamb",
+    "Timbali",
+    "CongaBongo",
+    "CongaDrum",
+    "Bongo 2",
+    "Tambourin2"
+   ]
+  },
+  {
+   "name": "piano",
+   "count": 1,
+   "patches": [
+    "Triangle"
+   ]
+  },
+  {
+   "name": "woodwind",
+   "count": 1,
+   "patches": [
+    "Glassharp2"
+   ]
+  },
+  {
+   "name": "guitar",
+   "count": 1,
+   "patches": [
+    "PWR-GUITAR"
+   ]
+  },
+  {
+   "name": "bass",
+   "count": 5,
+   "patches": [
+    "Real>Tine",
+    "Titeguitar",
+    "HAMMERED4",
+    "Big BassS3",
+    "Cool Vibes"
+   ]
+  },
+  {
+   "name": "synth",
+   "count": 3,
+   "patches": [
+    "\\IceCaves\\",
+    "Orch.Power",
+    "Triangle 1"
+   ]
+  },
+  {
+   "name": "pad",
+   "count": 28,
+   "patches": [
+    "2001 Bell.",
+    "Wet-comp 2",
+    "155Sec.efx",
+    "Lyle's II",
+    "SUMMER II",
+    "HoJo b...",
+    "-D- TALK.",
+    "WarmKS1...",
+    "SAX KS 1.4",
+    "*Dlectrix*",
+    "HARMO KS-1",
+    "ICE2REV 5a",
+    "Anna Pad 1",
+    "CLAREBELL1",
+    "Roe Bear",
+    "Windchime2",
+    "Crasher 2",
+    "Acmesiren",
+    "Flexatone",
+    "Echo Toms",
+    "Glassharp1",
+    "Gamelan  2",
+    "Squares 1",
+    "rockin...b",
+    "JX-10   1",
+    "CASCADE 21",
+    "Slow3D Pad",
+    "MIRIDOR 1"
+   ]
+  },
+  {
+   "name": "Others",
+   "count": 15,
+   "patches": [
+    "YES-TALK.",
+    "-A- TALK.",
+    "YAMATALK-A",
+    "YAMATALK-B",
+    "YAMATALK-C",
+    "CLAVINEAT1",
+    "GUIT PHAS2",
+    "Shaker",
+    "Maracas",
+    "Samba whs.",
+    "Sleighbell",
+    "Maracas 1",
+    "Gamelan  1",
+    "Castenet",
+    "Stac.Heav1"
+   ]
+  }
+ ]
+}

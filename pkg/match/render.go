@@ -16,7 +16,13 @@ const MaxParallel = 16
 // triggers a MIDI note, and renders audio for the given duration.
 // Returns mono float64 samples normalized to [-1, 1].
 func RenderCandidate(c *Candidate, noteNum uint8, duration time.Duration) []float64 {
-	synth := msfa.NewSynth(float64(RenderSampleRate))
+	return RenderCandidateAt(c, noteNum, duration, RenderSampleRate)
+}
+
+// RenderCandidateAt is RenderCandidate at any sample rate. The sound-tag step calls it at 48000 —
+// CLAP's own rate — so its feature extraction never resamples.
+func RenderCandidateAt(c *Candidate, noteNum uint8, duration time.Duration, sampleRate int) []float64 {
+	synth := msfa.NewSynth(float64(sampleRate))
 	defer synth.Free()
 
 	patch := c.Encode()
@@ -24,14 +30,14 @@ func RenderCandidate(c *Candidate, noteNum uint8, duration time.Duration) []floa
 
 	synth.WriteMidi([]byte{0x90, noteNum, 100})
 
-	nSamples := int(float64(RenderSampleRate) * duration.Seconds())
+	nSamples := int(float64(sampleRate) * duration.Seconds())
 
 	pcm := make([]int16, nSamples)
 	synth.GetSamples(pcm)
 
 	synth.WriteMidi([]byte{0x80, noteNum, 0})
 
-	drainSamples := RenderSampleRate / 4
+	drainSamples := sampleRate / 4
 	drain := make([]int16, drainSamples)
 	synth.GetSamples(drain)
 

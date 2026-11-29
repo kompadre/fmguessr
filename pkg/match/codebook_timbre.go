@@ -51,7 +51,9 @@ func (tc *TimbreCodebook) AddEntriesDeduplicated(newEntries []TimbreCodebookEntr
 }
 
 func timbreSignature(entry TimbreCodebookEntry) string {
-	return string(entry.Candidate.Encode())
+	b := entry.Candidate.Encode()
+	NudgeVoiceBytes(b) // same normalization as patchSignature: legacy vs nudged must agree
+	return string(b)
 }
 
 // TimbreSpecDistance computes Euclidean distance between two timbre spectra.
@@ -199,6 +201,9 @@ func (tc *TimbreCodebook) Save(filePath string) error {
 
 		// Candidate 128-byte raw voice patch
 		voicePatch := entry.Candidate.Encode()
+		// Same storage-boundary nudge as Codebook.Save (nudge.go): a legacy DXCT re-save must not
+		// persist verbatim third-party bytes either. Scratch slice only; in-memory stays as loaded.
+		NudgeVoiceBytes(voicePatch)
 		if _, err := f.Write(voicePatch); err != nil {
 			return err
 		}
@@ -230,16 +235,20 @@ func (tc *TimbreCodebook) Save(filePath string) error {
 // and extracts the timbre spectrum, adding any missing entries to the timbre codebook.
 // Returns the number of new entries added.
 func (tc *TimbreCodebook) BackfillFromCodebook(cb *Codebook, noteNum uint8, dur time.Duration) int {
-	// Build set of existing signatures in timbre codebook
+	// Build set of existing signatures in timbre codebook. Normalized through the signature
+	// helpers (patchSignature/timbreSignature, nudge.go) rather than raw Encode(): a DXCB whose
+	// stored bytes were written by a different era than the DXCT's must still agree on which
+	// voices are present, or one interrupted save would make Backfill re-add every entry as a
+	// duplicate with no way back.
 	existing := make(map[string]bool, len(tc.Entries))
 	for _, entry := range tc.Entries {
-		existing[string(entry.Candidate.Encode())] = true
+		existing[timbreSignature(entry)] = true
 	}
 
 	// Render each DXCB entry missing from DXCT
 	added := 0
 	for _, entry := range cb.Entries {
-		sig := string(entry.Candidate.Encode())
+		sig := patchSignature(entry)
 		if existing[sig] {
 			continue
 		}
@@ -339,6 +348,11 @@ func IndexSysexBankTimbre(syxPath string, noteNum uint8, dur time.Duration) ([]T
 
 	bankData := make([]byte, 4096)
 	tempSynth.GetBank(bankData)
+	// The same ingestion nudge as IndexSysexBank (the fingerprint codebook owns the changed-flag that
+	// cmd/index's suffix fallback reads): identical bytes in both codebooks, identical signatures.
+	for i := 0; i < 32; i++ {
+		NudgeVoiceBytes(bankData[i*128 : (i+1)*128])
+	}
 	names := make([]string, 32)
 	for i := 0; i < 32; i++ {
 		names[i] = tempSynth.Programs[i]

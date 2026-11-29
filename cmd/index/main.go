@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/kompadre/fmguessr/pkg/match"
@@ -17,6 +20,16 @@ func main() {
 	noteNum := flag.Int("note", 48, "MIDI note number to render (default 48 = C3)")
 	syncTimbre := flag.Bool("sync-timbre", false, "backfill timbre codebook from fingerprint codebook entries (no .syx files needed)")
 	syncTimbrePath := flag.String("sync-timbre-path", "", "override timbre codebook path (default: auto-derived from -o as *_timbre.bin)")
+	tags := flag.Bool("tags", true, "tag new patches with zero-shot instrument tags (needs -clap-model; -tags=false to skip)")
+	clapModel := flag.String("clap-model", "clap_audio.onnx", "CLAP audio tower ONNX (Xenova/clap-htsat-unfused)")
+	tagNotes := flag.String("tag-notes", "36,60,84", "the three pitches to render for tagging: low, medium, high")
+	tagDur := flag.Duration("tag-dur", 3*time.Second, "tagging render length per pitch (max 10s; CLAP pads to 10s by tiling)")
+	tagFloor := flag.Float64("tag-floor", match.TagFloorDefault, "a render counts nothing below this cosine")
+	tagMargin := flag.Float64("tag-margin", match.TagMarginDefault, "a prompt counts only within this of its render's best")
+	tagVotes := flag.Int("tag-votes", match.TagVotesDefault, "renders (of 3) a tag must win to be kept")
+	tagWorkers := flag.Int("tag-workers", 4, "parallel CLAP sessions (each loads the model once)")
+	tagsVerbose := flag.Bool("tags-verbose", false, "print a per-patch tagging line")
+	syncTags := flag.Bool("sync-tags", false, "backfill tags for codebook entries that have none (no .syx files needed)")
 
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [flags] <syx_file_or_directory...>\n\n", os.Args[0])
@@ -24,13 +37,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Examples:\n")
 		fmt.Fprintf(os.Stderr, "  %s banks/*.syx                                   Index .syx files\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "  %s --sync-timbre                                  Backfill timbre from existing DXCB\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "  %s --sync-tags                                    Backfill instrument tags (clap_audio.onnx)\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "  %s --sync-timbre --sync-timbre-path=custom.bin    Backfill to custom path\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "\nFlags:\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 
-	if flag.NArg() < 1 && !*syncTimbre {
+	if flag.NArg() < 1 && !*syncTimbre && !*syncTags {
 		flag.Usage()
 		os.Exit(1)
 	}
@@ -57,7 +71,7 @@ func main() {
 		}
 	}
 
-	if len(syxFiles) == 0 && !*syncTimbre {
+	if len(syxFiles) == 0 && !*syncTimbre && !*syncTags {
 		fmt.Fprintf(os.Stderr, "No .syx files found.\n")
 		os.Exit(1)
 	}
@@ -87,11 +101,32 @@ func main() {
 		}
 	}
 
+	// --- instrument tags: three pitches per patch through CLAP, majority vote (pkg/match/clap.go) ---
+	tagNotes3, err := parseTagNotes(*tagNotes)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var tagPool *match.ClapTaggerPool
+	if *tags || *syncTags {
+		if p, err := match.NewClapTaggerPool(*clapModel, *tagWorkers); err == nil {
+			tagPool = p
+		} else {
+			fmt.Fprintf(os.Stderr,
+				"Warning: instrument tags skipped: %v\n"+
+					"  curl -L -o %s https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main/onnx/audio_model_quantized.onnx\n"+
+					"  (or pass -tags=false to silence this)\n", err, *clapModel)
+		}
+	}
+
 	fmt.Printf("Indexing %d .syx file(s) into %s and %s...\n", len(syxFiles), *outPath, timbrePath)
 
 	startTime := time.Now()
 	addedTotal := 0
 	skippedTotal := 0
+	nudgedTotal := 0 // fresh voice slots whose spare bits the distinctness nudge moved
+	freshTotal := 0
+	suffixTotal := 0 // of those, voices renamed with a CLAP-derived suffix instead
 
 	for i, file := range syxFiles {
 		fmt.Printf("[%d/%d] Indexing %s...\n", i+1, len(syxFiles), file)
@@ -104,6 +139,39 @@ func main() {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "  Error indexing timbre codebook for %s: %v\n", file, err)
 			continue
+		}
+
+		if tagPool != nil {
+			// Only patches the codebook has not seen: re-indexing a known bank must not pay for
+			// three renders per duplicate.
+			if err := tagEntries(tagPool, entries, codebook.NewIndices(entries), tagNotes3[:],
+				*tagDur, *tagFloor, *tagMargin, *tagVotes, *tagWorkers, *tagsVerbose); err != nil {
+				fmt.Fprintf(os.Stderr, "  Tagging error on %s: %v\n", file, err)
+			}
+
+			// Distinctness fallback (nudge.go): a voice whose spare bits were already at their nudge
+			// pattern could not be nudged byte-wise, so it gets a CLAP-derived name suffix instead —
+			// which lands in the voice's own name bytes too, so the stored patch differs as well.
+			for i := range entries {
+				if !entries[i].NeedsSuffix() || i >= len(tEntries) {
+					continue // nothing to say, or the bytes already differ from the original
+				}
+				before := entries[i].Name
+				if match.ApplyTagSuffix(&entries[i]) {
+					match.ApplyTagSuffixTimbre(&tEntries[i], entries[i].Tags)
+					suffixTotal++
+					if *tagsVerbose {
+						fmt.Printf("  suffix %s -> %s\n", before, entries[i].Name)
+					}
+				}
+			}
+		}
+
+		for i := range entries {
+			freshTotal++
+			if entries[i].ByteNudged() {
+				nudgedTotal++
+			}
 		}
 
 		added := codebook.AddEntriesDeduplicated(entries)
@@ -129,6 +197,27 @@ func main() {
 			added, len(codebook.Entries)-added, elapsed)
 	}
 
+	// Backfill tags for entries that have none — including v1 files, which load with Tags == 0.
+	if *syncTags && tagPool != nil && len(codebook.Entries) > 0 {
+		var missing []int
+		for i, e := range codebook.Entries {
+			if e.Tags == 0 {
+				missing = append(missing, i)
+			}
+		}
+		if len(missing) > 0 {
+			fmt.Printf("Tagging %d untagged entries...\n", len(missing))
+			startTags := time.Now()
+			if err := tagEntries(tagPool, codebook.Entries, missing, tagNotes3[:],
+				*tagDur, *tagFloor, *tagMargin, *tagVotes, *tagWorkers, *tagsVerbose); err != nil {
+				fmt.Fprintf(os.Stderr, "  Tagging error: %v\n", err)
+			}
+			fmt.Printf("  -> tagged in %v\n", time.Since(startTags))
+		} else {
+			fmt.Println("All entries already tagged.")
+		}
+	}
+
 	if err := codebook.Save(*outPath); err != nil {
 		fmt.Fprintf(os.Stderr, "Error saving codebook: %v\n", err)
 		os.Exit(1)
@@ -142,4 +231,120 @@ func main() {
 	elapsed := time.Since(startTime)
 	fmt.Printf("\nDone in %v: added %d new patches (%d duplicates skipped).\n  Fingerprint Index: %d patches -> %s\n  Timbre Index:      %d patches -> %s\n",
 		elapsed, addedTotal, skippedTotal, len(codebook.Entries), *outPath, len(timbreCodebook.Entries), timbrePath)
+
+	// The distinctness nudge (pkg/match/nudge.go): how many fresh voices had spare bits moved
+	// before storage. The remainder already sat at the nudge pattern — those are the population
+	// that takes the CLAP-derived name suffix instead (NeedsSuffix above).
+	if freshTotal > 0 {
+		fmt.Printf("  Nudge: %d/%d fresh voices byte-changed, %d renamed by tag suffix instead\n",
+			nudgedTotal, freshTotal, suffixTotal)
+	}
+
+	// Where the instrument tags landed, over the whole index (loaded entries included).
+	hist := make(map[match.SoundTag]int)
+	untagged := 0
+	for _, e := range codebook.Entries {
+		if e.Tags == 0 {
+			untagged++
+			continue
+		}
+		for j := 0; j < len(match.SoundTagNames); j++ {
+			if e.Tags&(1<<j) != 0 {
+				hist[match.SoundTag(1<<j)]++
+			}
+		}
+	}
+	sep := ""
+	shown := 0
+	fmt.Print("  Tags:")
+	for j, name := range match.SoundTagNames {
+		if c := hist[match.SoundTag(1<<j)]; c > 0 {
+			fmt.Printf("%s %s %d", sep, name, c)
+			sep = ","
+			shown++
+		}
+	}
+	if shown == 0 {
+		fmt.Printf(" none")
+	}
+	fmt.Printf(" (%d untagged of %d)\n", untagged, len(codebook.Entries))
+}
+
+// parseTagNotes parses -tag-notes "low,medium,high" into three MIDI notes.
+func parseTagNotes(s string) ([3]uint8, error) {
+	var out [3]uint8
+	parts := strings.Split(s, ",")
+	if len(parts) != 3 {
+		return out, fmt.Errorf("-tag-notes wants three pitches (low,medium,high), got %q", s)
+	}
+	for i, p := range parts {
+		p = strings.TrimSpace(p)
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > 127 {
+			return out, fmt.Errorf("-tag-notes: %q is not a MIDI note 0..127", p)
+		}
+		out[i] = uint8(n)
+	}
+	return out, nil
+}
+
+// tagEntries classifies entries[idxs] in place, workers at a time (the pool hands out one CLAP
+// session per in-flight call; more goroutines than sessions would just queue on the semaphore).
+// results/errs are indexed by position in idxs so the verbose lines print in order afterwards.
+func tagEntries(pool *match.ClapTaggerPool, entries []match.CodebookEntry, idxs []int,
+	notes []uint8, dur time.Duration, floor, margin float64, votes, workers int, verbose bool) error {
+	if len(idxs) == 0 {
+		return nil
+	}
+	if workers > len(idxs) {
+		workers = len(idxs)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	results := make([]match.PatchTagResult, len(idxs))
+	errs := make([]error, len(idxs))
+	posCh := make(chan int, len(idxs))
+	for p := range idxs {
+		posCh <- p
+	}
+	close(posCh)
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for p := range posCh {
+				i := idxs[p]
+				res, err := pool.TagCandidate(entries[i].Candidate, notes, dur, floor, margin, votes)
+				errs[p] = err
+				if err == nil {
+					entries[i].Tags = res.Mask
+					results[p] = res
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if verbose {
+		for p, idx := range idxs {
+			if errs[p] != nil {
+				continue
+			}
+			res := results[p]
+			line := fmt.Sprintf("  tags %s: mask=%s |", entries[idx].Name, res.Mask)
+			for _, pt := range res.Pitches {
+				line += fmt.Sprintf(" %d: %s %+.2f kept %s;", pt.Note, pt.TopPrompt, pt.TopScore, pt.Kept)
+			}
+			fmt.Println(line)
+		}
+	}
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -1,0 +1,36 @@
+{
+  "_doc": "Single source of truth for zero-shot sound tags: each prompt is embedded by scripts/sound_tags/clap_reference.py (text tower, once) and baked into pkg/match/clap_prompts.go. The tag must exist as a TagXxx constant in pkg/match/clap.go — a rename breaks the build, which is the drift check.",
+  "_tags": [
+    "percussion", "strings", "piano", "organ", "brass", "woodwind",
+    "guitar", "bass", "bell", "choir", "synth", "pad"
+  ],
+  "prompts": [
+    { "text": "drum kit", "tag": "percussion" },
+    { "text": "percussion instruments", "tag": "percussion" },
+    { "text": "a snare drum", "tag": "percussion" },
+    { "text": "a kick drum", "tag": "percussion" },
+    { "text": "strings section", "tag": "strings" },
+    { "text": "a violin", "tag": "strings" },
+    { "text": "a cello", "tag": "strings" },
+    { "text": "piano", "tag": "piano" },
+    { "text": "acoustic grand piano", "tag": "piano" },
+    { "text": "organ", "tag": "organ" },
+    { "text": "church organ", "tag": "organ" },
+    { "text": "trumpet", "tag": "brass" },
+    { "text": "brass section", "tag": "brass" },
+    { "text": "flute", "tag": "woodwind" },
+    { "text": "clarinet", "tag": "woodwind" },
+    { "text": "acoustic guitar", "tag": "guitar" },
+    { "text": "electric guitar", "tag": "guitar" },
+    { "text": "bass guitar", "tag": "bass" },
+    { "text": "electric bass guitar", "tag": "bass" },
+    { "text": "bells ringing", "tag": "bell" },
+    { "text": "a glockenspiel", "tag": "bell" },
+    { "text": "a choir singing", "tag": "choir" },
+    { "text": "vocal aahs", "tag": "choir" },
+    { "text": "a bright synthesizer", "tag": "synth" },
+    { "text": "an electronic synth lead", "tag": "synth" },
+    { "text": "a warm ambient pad", "tag": "pad" },
+    { "text": "an atmospheric synth pad", "tag": "pad" }
+  ]
+}

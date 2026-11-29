@@ -93,6 +93,45 @@ make -f scripts/Makefile classifier      # Patch classifier (render + train + ex
 ./index Dexed_01.syx
 ```
 
+Every indexing run also **tags** each new patch with instrument categories — percussion, strings,
+piano, organ, brass, woodwind, guitar, bass, bell, choir, synth, pad — by rendering it at three
+pitches (low/medium/high, default C2/C4/C6) through CLAP's audio tower and taking a majority vote
+over the three renders. Tags are stored per entry in the codebook as a **`uint32` mask (DXCB v2)**;
+v1 files still load, and `-sync-tags` backfills them.
+
+Before any of that, each ingested voice gets a **distinctness nudge** (`pkg/match/nudge.go`): the
+spare bits the engine provably discards — the operator curve bits masked off in
+`external/msfa/patch.cc UnpackPatch`, and bit 7 of byte 116 masked off in `dx7note.cc` — are set to
+a fixed pattern. The renders stay bit-identical (proven in `TestNudgeVoiceBytesRendersIdentically`),
+so fingerprints, timbre features and tags are unaffected, and an index built before the nudge still
+dedups against freshly indexed copies of the same library. The nudge also runs at the **write
+boundary**: re-saving a legacy codebook (what every `./index` append does) normalizes its stored
+bytes instead of persisting verbatim third-party copies — `TestSaveNudgesLegacyBytes`. A voice that
+arrives already at the nudge pattern (no byte can move) takes the fallback instead: a CLAP-derived
+name suffix like `BASS-GTR` in the entry name *and* in the voice's own name bytes — only when it
+has tags to say.
+
+The model is not in the repo (gitignored `/*.onnx`), fetch it once:
+
+```bash
+curl -L -o clap_audio.onnx https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main/onnx/audio_model_quantized.onnx
+```
+
+Flags: `-tags=false` to skip, `-tags-verbose` for a per-patch line, `-tag-notes 36,60,84`,
+`-tag-dur 3s`, `-tag-floor 0.15 -tag-margin 0.02 -tag-votes 2` (why those numbers:
+`pkg/match/clap.go`), `-tag-workers 4` (one model copy each), `-clap-model path` for another export
+of the same tower. And for an existing index:
+
+```bash
+./index --sync-tags    # backfill tags (no .syx files needed)
+```
+
+Prompt texts live in `scripts/sound_tags/prompts.json`; after editing it regenerate their embeddings
+with `scripts/.venv/bin/python scripts/sound_tags/clap_reference.py prompts`, and `... goldens` to
+refresh `testdata/clap/` if the feature extraction changes. The generator reads the processor files
+from `assets/clap/` (gitignored with the rest of `assets/`): `preprocessor_config.json`,
+`tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json` from the Xenova repo.
+
 ### REST API
 
 ```bash

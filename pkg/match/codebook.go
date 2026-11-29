@@ -21,12 +21,57 @@ type CodebookEntry struct {
 	Name        string
 	Candidate   *Candidate
 	Fingerprint Fingerprint
+	Tags        SoundTag // instrument tags, zero-shot CLAP (clap.go); DXCB v2, 0 in v1 files
+	byteNudged  bool     // NudgeVoiceBytes changed this voice at ingestion (nudge.go): cmd/index
+	// uses it to decide the name-suffix fallback. Unexported on purpose — it
+	// describes how the entry was ingested, not what is in the file.
+	ingested bool // produced by IndexSysexBank in THIS run: byteNudged above is only
+	// meaningful for such entries (a loaded legacy entry has byteNudged=false without
+	// ever having been offered a nudge).
 }
 
 // Codebook holds a collection of pre-indexed DX7 patch thumbnails.
 type Codebook struct {
 	Entries []CodebookEntry
 }
+
+// NewIndices returns the positions of entries whose patch is not already in the codebook, so a
+// tagging step can skip re-rendering duplicates when a known bank is indexed again (positions, not
+// copies: the caller tags through them).
+func (cb *Codebook) NewIndices(entries []CodebookEntry) []int {
+	existing := make(map[string]bool, len(cb.Entries))
+	for _, e := range cb.Entries {
+		existing[patchSignature(e)] = true
+	}
+	out := make([]int, 0, len(entries))
+	for i, e := range entries {
+		if !existing[patchSignature(e)] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// NeedsSuffix reports whether this freshly-ingested entry should take its tag-derived name suffix:
+// it has tags to say, and its bytes could NOT be nudged (NudgeVoiceBytes returned false), so the
+// name is what distinguishes it from the original. Only entries produced by IndexSysexBank in this
+// run qualify: byteNudged is about how an entry WAS ingested, and entries loaded from an existing
+// codebook carry false there without ever having been offered a nudge (ingested == false) — a
+// suffix is decided once, at ingestion, never retroactively on a loaded file.
+// ByteNudged reports whether NudgeVoiceBytes changed this entry's bytes at ingestion in THIS run.
+// Only meaningful while ingested == false is not the case (see there); entries loaded from disk
+// always report false without having been offered a nudge. cmd/index uses it over freshly indexed
+// banks, which are ingested by construction, to report how many voices the distinctness nudge
+// actually moved.
+func (e CodebookEntry) ByteNudged() bool { return e.byteNudged }
+
+func (e CodebookEntry) NeedsSuffix() bool {
+	return e.ingested && e.Tags != 0 && !e.byteNudged
+}
+
+// codebookVersion is written in the header. v1 entries are name+patch+fingerprint; v2 appends a
+// uint32 tag mask per entry. LoadCodebook reads both, refuses anything newer.
+const codebookVersion uint32 = 2
 
 // AddEntriesDeduplicated appends non-duplicate entries to the codebook.
 // Returns the number of newly added entries.
@@ -51,7 +96,10 @@ func (cb *Codebook) AddEntriesDeduplicated(newEntries []CodebookEntry) int {
 }
 
 func patchSignature(entry CodebookEntry) string {
-	return string(entry.Candidate.Encode())
+	b := entry.Candidate.Encode()
+	NudgeVoiceBytes(b) // normalize: a codebook written before nudge.go existed holds un-nudged bytes,
+	// and the same voice must still count as a duplicate (nudge.go is idempotent)
+	return string(b)
 }
 func (cb *Codebook) SearchKNN(targetFp Fingerprint, k int) []*Candidate {
 	if len(cb.Entries) == 0 {
@@ -132,10 +180,10 @@ func (cb *Codebook) Save(filePath string) error {
 	}
 	defer f.Close()
 
-	// Header: Magic "DXCB" + Version 1 + uint32 EntryCount
+	// Header: Magic "DXCB" + Version 2 (v1 had no per-entry Tags) + uint32 EntryCount
 	header := make([]byte, 12)
 	copy(header[0:4], []byte("DXCB"))
-	binary.LittleEndian.PutUint32(header[4:8], 1)
+	binary.LittleEndian.PutUint32(header[4:8], codebookVersion)
 	binary.LittleEndian.PutUint32(header[8:12], uint32(len(cb.Entries)))
 	if _, err := f.Write(header); err != nil {
 		return err
@@ -151,6 +199,14 @@ func (cb *Codebook) Save(filePath string) error {
 
 		// Candidate 128-byte raw voice patch
 		voicePatch := entry.Candidate.Encode()
+		// Storage boundary (nudge.go): this file may be a re-save of entries LOADED from a legacy
+		// codebook (cmd/index and IndexCandidateToCodebook both load then save), which were indexed
+		// before the nudge existed and are byte-for-byte third-party copies. Normalize on the way
+		// out so every write obeys "distinct before storing". Operates on this scratch slice only —
+		// the in-memory Candidate is untouched, idempotent for already-nudged voices (so a saved
+		// file re-saves byte-identical), and bit-identical in render (proven in nudge_test.go), so
+		// the fingerprint written right below stays valid.
+		NudgeVoiceBytes(voicePatch)
 		if _, err := f.Write(voicePatch); err != nil {
 			return err
 		}
@@ -161,6 +217,13 @@ func (cb *Codebook) Save(filePath string) error {
 			binary.LittleEndian.PutUint64(fpBuf[i*8:(i+1)*8], mathFloat64bits(val))
 		}
 		if _, err := f.Write(fpBuf); err != nil {
+			return err
+		}
+
+		// Tags (uint32 mask, v2 — one fixed-width field so the device can read it without a parser)
+		tagBuf := make([]byte, 4)
+		binary.LittleEndian.PutUint32(tagBuf, uint32(entry.Tags))
+		if _, err := f.Write(tagBuf); err != nil {
 			return err
 		}
 	}
@@ -208,6 +271,10 @@ func LoadCodebook(filePath string) (*Codebook, error) {
 	if string(header[0:4]) != "DXCB" {
 		return nil, fmt.Errorf("invalid codebook magic: %s", header[0:4])
 	}
+	version := binary.LittleEndian.Uint32(header[4:8])
+	if version != 1 && version != 2 {
+		return nil, fmt.Errorf("unsupported codebook version %d (reads 1 and 2)", version)
+	}
 
 	count := binary.LittleEndian.Uint32(header[8:12])
 	cb := &Codebook{Entries: make([]CodebookEntry, 0, count)}
@@ -237,11 +304,20 @@ func LoadCodebook(filePath string) (*Codebook, error) {
 			fp[j] = mathFloat64frombits(bits)
 		}
 
-		cb.Entries = append(cb.Entries, CodebookEntry{
+		entry := CodebookEntry{
 			Name:        name,
 			Candidate:   cand,
 			Fingerprint: fp,
-		})
+		}
+		if version >= 2 { // v2: uint32 tag mask per entry; v1 entries load with no tags
+			tagBuf := make([]byte, 4)
+			if _, err := io.ReadFull(f, tagBuf); err != nil {
+				return nil, err
+			}
+			entry.Tags = SoundTag(binary.LittleEndian.Uint32(tagBuf))
+		}
+
+		cb.Entries = append(cb.Entries, entry)
 	}
 
 	return cb, nil
@@ -255,9 +331,17 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 		tempSynth.Free()
 		return nil, err
 	}
-	
+
 	bankData := make([]byte, 4096)
 	tempSynth.GetBank(bankData)
+	// Distinctness for a gathered library, before anything is computed from these bytes: nudge the
+	// spare bits the engine discards (nudge.go). Deterministic, so identical library copies stay
+	// identical to each other — and to the same voice already in an index built before the nudge,
+	// because patchSignature() normalizes through the same function.
+	nudged := make([]bool, 32)
+	for i := 0; i < 32; i++ {
+		nudged[i] = NudgeVoiceBytes(bankData[i*128 : (i+1)*128])
+	}
 	names := make([]string, 32)
 	for i := 0; i < 32; i++ {
 		names[i] = tempSynth.Programs[i]
@@ -265,12 +349,12 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 	tempSynth.Free()
 
 	entries := make([]CodebookEntry, 32)
-	
+
 	numWorkers := runtime.GOMAXPROCS(0)
 	if numWorkers > 32 {
 		numWorkers = 32
 	}
-	
+
 	taskChan := make(chan int, 32)
 	for i := 0; i < 32; i++ {
 		taskChan <- i
@@ -282,7 +366,7 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			
+
 			// Each worker needs its own synth instance
 			workerSynth := msfa.NewSynth(float64(RenderSampleRate))
 			defer workerSynth.Free()
@@ -326,6 +410,8 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 					Name:        name,
 					Candidate:   cand,
 					Fingerprint: fp,
+					byteNudged:  nudged[slot],
+					ingested:    true,
 				}
 			}
 		}()
