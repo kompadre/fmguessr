@@ -3,9 +3,6 @@ package match
 import (
 	"fmt"
 	"math"
-	"math/cmplx"
-
-	"github.com/madelynnblue/go-dsp/fft"
 )
 
 // TargetFeatures holds acoustic features extracted from the target audio.
@@ -435,20 +432,18 @@ func computeSpectrum(samples []float64, sampleRate int) []float64 {
 		fftSize *= 2
 	}
 
-	frame := make([]complex128, fftSize)
+	frame := make([]float64, fftSize)
 	// Apply Hann window ONLY to the actual signal portion, then pad
 	win := getHannWindow(n)
 	for i := 0; i < n; i++ {
-		frame[i] = complex(samples[i]*win[i], 0)
+		frame[i] = samples[i] * win[i]
 	}
 
-	spectrum := fft.FFT(frame)
-
-	// Take magnitude of positive frequencies (N/2 + 1 bins)
+	// Magnitude of positive frequencies (N/2 + 1 bins)
 	mag := make([]float64, fftSize/2+1)
-	for i := range mag {
-		mag[i] = cmplx.Abs(spectrum[i])
-	}
+	transform := getRealFFT(fftSize)
+	defer transform.put()
+	transform.magnitudes(frame, mag)
 
 	return mag
 }

@@ -2,10 +2,7 @@ package match
 
 import (
 	"math"
-	"math/cmplx"
 	"sort"
-
-	"github.com/madelynnblue/go-dsp/fft"
 )
 
 const (
@@ -185,6 +182,9 @@ func ExtractTimbreWindow(samples []float64, sampleRate int) [TimbreSpecBins]floa
 
 	// Collect STFT magnitudes for each frequency bin across frames
 	allMags := make([][]float64, nFrames)
+	fftIn := make([]float64, nFFT)
+	transform := getRealFFT(nFFT)
+	defer transform.put()
 	for i := 0; i < nFrames; i++ {
 		frame := normFrames[i]
 		// Pad if needed
@@ -194,16 +194,12 @@ func ExtractTimbreWindow(samples []float64, sampleRate int) [TimbreSpecBins]floa
 			frame = padded
 		}
 
-		fftIn := make([]complex128, nFFT)
 		for j := 0; j < nFFT; j++ {
-			fftIn[j] = complex(frame[j]*win[j], 0)
+			fftIn[j] = frame[j] * win[j]
 		}
-		spectrum := fft.FFT(fftIn)
 
 		mag := make([]float64, halfWin)
-		for j := 0; j < halfWin; j++ {
-			mag[j] = cmplx.Abs(spectrum[j])
-		}
+		transform.magnitudes(fftIn, mag)
 		allMags[i] = mag
 	}
 
@@ -335,22 +331,21 @@ func fftMag(samples []float64) []float64 {
 	}
 
 	// Pad to next power of 2
-	fftSize := 1
+	fftSize := 4
 	for fftSize < n {
 		fftSize *= 2
 	}
 
-	frame := make([]complex128, fftSize)
+	frame := make([]float64, fftSize)
 	win := getHannWindow(n)
 	for i := 0; i < n; i++ {
-		frame[i] = complex(samples[i]*win[i], 0)
+		frame[i] = samples[i] * win[i]
 	}
 
-	spectrum := fft.FFT(frame)
 	mag := make([]float64, fftSize/2+1)
-	for i := range mag {
-		mag[i] = cmplx.Abs(spectrum[i])
-	}
+	transform := getRealFFT(fftSize)
+	defer transform.put()
+	transform.magnitudes(frame, mag)
 
 	return mag
 }

@@ -2,10 +2,8 @@ package match
 
 import (
 	"math"
-	"math/cmplx"
 	"sync"
 
-	"github.com/madelynnblue/go-dsp/fft"
 	"github.com/madelynnblue/go-dsp/window"
 )
 
@@ -86,6 +84,9 @@ func ComputeMelSpectrogram(samples []float64, sampleRate int) [melSpecSize][melS
 		binLo[m], binHi[m] = lo, hi
 	}
 	mags := make([]float64, melSpecNFFT/2+1)
+	frame := make([]float64, melSpecNFFT)
+	transform := getRealFFT(melSpecNFFT)
+	defer transform.put()
 
 	for i := 0; i < nFrames; i++ {
 		start := i * melSpecNHop
@@ -95,16 +96,13 @@ func ComputeMelSpectrogram(samples []float64, sampleRate int) [melSpecSize][melS
 		}
 
 		// Apply window and FFT
-		frame := make([]float64, melSpecNFFT)
 		n := copy(frame, samples[start:end])
+		clear(frame[n:])
 		for j := 0; j < n; j++ {
 			frame[j] *= win[j]
 		}
 
-		spectrum := fft.FFTReal(frame)
-		for j := range mags {
-			mags[j] = cmplx.Abs(spectrum[j])
-		}
+		transform.magnitudes(frame, mags)
 
 		// Compute mel energies
 		for m := 0; m < melSpecSize; m++ {
