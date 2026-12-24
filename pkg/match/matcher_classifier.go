@@ -53,12 +53,13 @@ func (s *ClassifierStep) Run(ctx context.Context, in MatcherInput) MatcherResult
 		if cand == nil {
 			continue
 		}
+		countRenders(ctx, 1)
 		candAudio := RenderCandidate(cand, cfg.MIDINote, cfg.RenderDur)
 		candTrimmed := TrimOrPad(candAudio, len(target))
 		candNormed := NormalizeRMS(candTrimmed)
 		candParams := candidateToParams53(cand)
 		combinedDist := CombinedDistance(target, candNormed, RenderSampleRate, refParams, candParams)
-		fullDist := evaluateSingleCandidate(cand, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
+		fullDist := evaluateSingleCandidate(ctx, cand, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
 		cand.Fitness = fullDist
 		classifierCandidates = append(classifierCandidates, cand)
 		classifierAlgoMap[cand.Algorithm] = len(classifierCandidates) - 1

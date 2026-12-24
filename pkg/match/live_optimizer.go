@@ -23,6 +23,7 @@ type LiveOptimizer struct {
 	accelCache   map[string][]int
 	ctx          context.Context
 	targetMel    *PrecomputedTargetMel
+	rng          *rand.Rand
 }
 
 type KnobDef struct {
@@ -108,7 +109,14 @@ func NewLiveOptimizer(ctx context.Context, target []float64, initial *Candidate,
 		verbose:      verbose,
 		accelCache:   make(map[string][]int),
 		ctx:          ctx,
+		rng:          newStreamRNG(1, "live"),
 	}
+}
+
+// WithRNG sets the random stream used for cross-trough and mini-GA exploration.
+func (lo *LiveOptimizer) WithRNG(rng *rand.Rand) *LiveOptimizer {
+	lo.rng = rng
+	return lo
 }
 
 // WithTargetMel sets the cached target mel spectrogram for faster distance evaluation.
@@ -141,6 +149,7 @@ func (lo *LiveOptimizer) GeneratePermutationCandidate(rng *rand.Rand, algo uint8
 }
 
 func (lo *LiveOptimizer) measureDeterministic(patch *Candidate) float64 {
+	countRenders(lo.ctx, 1)
 	candAudio := RenderCandidate(patch, lo.note, lo.dur)
 	trimmed := TrimOrPad(candAudio, len(lo.targetNorm))
 	rawCandRMS := CalcRMS(trimmed)
@@ -745,8 +754,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 					fineMultiMeta = append(fineMultiMeta, fineTrajMeta...)
 				}
 
-				rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-				crossCands, crossMeta := generateMultiDialCrossTroughCandidates(curPatch, knobs, accelCache, rng)
+				crossCands, crossMeta := generateMultiDialCrossTroughCandidates(curPatch, knobs, accelCache, lo.rng)
 				fineMultiCands = append(fineMultiCands, crossCands...)
 				fineMultiMeta = append(fineMultiMeta, crossMeta...)
 
@@ -824,7 +832,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			}
 
 			// E. Operator Block Mini-GA Crossbreeding on Plateau
-			miniGABest := RunOperatorMiniGA(lo.ctx, []*Candidate{curPatch, lo.bestPatch, SineBase(), SquareBase(), SawtoothBase(), TriangleBase()}, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, 10, 16, lo.verbose)
+			miniGABest := RunOperatorMiniGA(lo.ctx, lo.rng, []*Candidate{curPatch, lo.bestPatch, SineBase(), SquareBase(), SawtoothBase(), TriangleBase()}, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, 10, 16, lo.verbose)
 			if miniGABest != nil && (curDist-miniGABest.Fitness) > 1e-4 {
 				prevDist := curDist
 				curDist = miniGABest.Fitness

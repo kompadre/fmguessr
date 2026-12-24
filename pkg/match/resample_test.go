@@ -1,0 +1,58 @@
+package match
+
+import (
+	"math"
+	"path/filepath"
+	"testing"
+)
+
+func testTone(freq float64, rate, n int) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = 0.5 * math.Sin(2*math.Pi*freq*float64(i)/float64(rate))
+	}
+	return out
+}
+
+// A resampled tone must equal the same tone generated directly at the output rate.
+func TestResamplePreservesPitchAndDuration(t *testing.T) {
+	for _, src := range []int{8000, 22050, 32000, 48000, 96000} {
+		out := Resample(testTone(440, src, src), src, RenderSampleRate)
+		if d := len(out) - RenderSampleRate; d < -1 || d > 1 {
+			t.Errorf("%d Hz: 1s became %d samples, want %d", src, len(out), RenderSampleRate)
+		}
+		want := testTone(440, RenderSampleRate, len(out))
+		worst := 0.0
+		for i := 2000; i < len(out)-2000; i++ { // skip filter edges
+			worst = math.Max(worst, math.Abs(out[i]-want[i]))
+		}
+		if worst > 1e-3 {
+			t.Errorf("%d Hz: max error %.2g against a directly generated tone", src, worst)
+		}
+	}
+}
+
+func TestResampleRejectsAliases(t *testing.T) {
+	// 30 kHz cannot exist at 44.1 kHz; without filtering it would fold to 14.1 kHz.
+	out := Resample(testTone(30000, 96000, 96000), 96000, RenderSampleRate)
+	if rms := CalcRMS(out[2000 : len(out)-2000]); rms > 1e-3 {
+		t.Errorf("alias RMS %.2g, want near zero", rms)
+	}
+}
+
+func TestLoadWavResamplesToRenderRate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tone48k.wav")
+	if err := SaveWav(path, testTone(440, 48000, 48000), 48000); err != nil {
+		t.Fatal(err)
+	}
+	samples, rate, err := LoadWav(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rate != RenderSampleRate {
+		t.Errorf("rate %d, want %d", rate, RenderSampleRate)
+	}
+	if d := len(samples) - RenderSampleRate; d < -1 || d > 1 {
+		t.Errorf("1s of 48 kHz audio became %d samples", len(samples))
+	}
+}

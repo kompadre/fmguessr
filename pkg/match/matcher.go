@@ -33,6 +33,13 @@ type Config struct {
 	ClassifierPath  string // Path to patch classifier ONNX model (optional)
 	ClassifierOnly  bool   // Skip GA, return only classifier predictions
 
+	// Seed drives every random choice in the search. Same seed, target and config = same patch.
+	Seed int64
+
+	// MaxRenders stops the search after this many renders (0 = unlimited). Unlike a
+	// deadline on Ctx, it keeps runs repeatable.
+	MaxRenders int
+
 	// Ctx for cancellation/budget. If nil, a default context is used.
 	// Cancel or set deadline to stop matching early.
 	Ctx context.Context
@@ -61,6 +68,7 @@ func DefaultConfig() Config {
 		Verbose:   false,
 		GA:        DefaultGAConfig(),
 		OptMargin: 0.3,
+		Seed:      1,
 	}
 }
 
@@ -68,7 +76,7 @@ func DefaultConfig() Config {
 type Result struct {
 	Best        *Candidate
 	BestDist    float64
-	Iters       int
+	Renders     int          // Synth renders used by this run
 	Top         []*Candidate // Top 32 candidates for .syx export
 	TimbralTop5 []*Candidate // Top 5 by static timbre distance (deduplicated)
 	FullTop5    []*Candidate // Top 5 by temporal distance (deduplicated)
@@ -165,6 +173,8 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, meter := withRenderMeter(ctx, cfg.MaxRenders)
+	defer meter.cancel()
 
 	cbs := loadCodebooksOnce(cfg.CodebookPath, cfg.Verbose)
 	cb := cbs.fp
@@ -225,7 +235,9 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		}
 	}
 
-	return finalize(&cohort, &pool, &state, target, features, cachedTargetMel, cfg)
+	result := finalize(ctx, &cohort, &pool, &state, target, features, cachedTargetMel, cfg)
+	result.Renders = int(meter.used.Load())
+	return result
 }
 
 // findFavorites returns candidates that appear in both lists (by encoded patch signature).
@@ -258,6 +270,13 @@ func evaluateBatchParallel(ctx context.Context, candidates []*Candidate, target 
 	n := len(candidates)
 	results := make([]float64, n)
 	features := make([]TargetFeatures, n)
+
+	if !reserveRenders(ctx, n) {
+		for i := range results {
+			results[i] = math.MaxFloat64
+		}
+		return results, features
+	}
 
 	numWorkers := runtime.GOMAXPROCS(0)
 	if numWorkers < 1 {

@@ -1,12 +1,14 @@
 package match
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
 )
 
 func finalize(
+	ctx context.Context,
 	cohort *ResultsCohort,
 	pool *CandidatePool,
 	state *MatcherState,
@@ -28,7 +30,7 @@ func finalize(
 	}
 	if best == EmptyCandidate || best.Fitness >= math.MaxFloat64 {
 		best = *DecodeVoicePatch(epiano)
-		best.Fitness = evaluateSingleCandidate(&best, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
+		best.Fitness = evaluateSingleCandidate(ctx, &best, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
 	}
 
 	seen := make(map[string]bool)
@@ -39,7 +41,7 @@ func finalize(
 		}
 		if c.Fitness >= math.MaxFloat64 {
 			piano := DecodeVoicePatch(epiano)
-			piano.Fitness = evaluateSingleCandidate(piano, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
+			piano.Fitness = evaluateSingleCandidate(ctx, piano, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
 			c = piano
 		}
 		sig := string(c.Encode())
@@ -75,6 +77,7 @@ func finalize(
 		topN = topN[:32]
 	}
 
+	countRenders(ctx, 1+len(topN))
 	best.CalibrateCarrierLevels(rawTargetRMS, cfg.MIDINote, cfg.RenderDur)
 	for _, c := range topN {
 		c.CalibrateCarrierLevels(rawTargetRMS, cfg.MIDINote, cfg.RenderDur)
@@ -87,6 +90,7 @@ func finalize(
 			if !math.IsNaN(c.Scores[ScoreTemporal]) {
 				continue
 			}
+			countRenders(ctx, 1)
 			pcm := RenderCandidate(c, cfg.MIDINote, cfg.RenderDur)
 			norm := NormalizeRMS(pcm)
 			spec := ExtractTemporalTimbreSpec(norm, RenderSampleRate)
@@ -122,7 +126,6 @@ func finalize(
 	return Result{
 		Best:        &best,
 		BestDist:    best.Fitness,
-		Iters:       pool.N,
 		Top:         topN,
 		TimbralTop5: timbralTop5,
 		FullTop5:    fullTop5,

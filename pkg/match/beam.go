@@ -111,7 +111,10 @@ func getAlgorithmsForConfig(activeRoles map[int]string, newOpIdx int) []algoRole
 
 		// Try new op as modulator: find active operators that write to its input bus
 		if !newRoute.isCarrier && newRoute.inBus != 0 {
-			for targetOp := range activeRoles {
+			for targetOp := 0; targetOp < 6; targetOp++ {
+				if _, active := activeRoles[targetOp]; !active {
+					continue
+				}
 				targetRoute := routing[targetOp]
 				// Target must write to the bus the new op reads from
 				if targetRoute.outBus == newRoute.inBus {
@@ -155,7 +158,8 @@ func prepareCandidate(bc *beamCandidate, algo uint8, newOpIdx int, params OpPara
 }
 
 // evaluateSingleCandidate renders one candidate and returns its spectral distance.
-func evaluateSingleCandidate(c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
+func evaluateSingleCandidate(ctx context.Context, c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
+	countRenders(ctx, 1)
 	audio := RenderCandidate(c, note, dur)
 	trimmed := TrimOrPad(audio, len(target))
 	rawRMS := CalcRMS(trimmed)
@@ -733,6 +737,7 @@ func exploreCodebookForStep(
 		}
 
 		// Render all Tier 2 candidates in parallel (short 300ms renders)
+		countRenders(ctx, len(tier2Cands))
 		tier2Renders := RenderCandidatesParallel(tier2Cands, note, tier2RenderDur)
 
 		// Compare each rendered burst's peak window to target peak window

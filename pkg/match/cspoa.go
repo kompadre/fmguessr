@@ -142,7 +142,7 @@ func RunCSPOA(
 	}
 
 	// Evaluate initial state
-	state.distance = evalCandidate(state.candidate, target, targetRMS, note, dur, nil)
+	state.distance = evalCandidate(ctx, state.candidate, target, targetRMS, note, dur, nil)
 
 	// All candidates pool for top-K tracking
 	type scored struct {
@@ -529,7 +529,8 @@ func defaultOpParams(role string, freqCoarse uint8) OpParams {
 }
 
 // evalCandidate renders a candidate and returns its spectral distance.
-func evalCandidate(c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
+func evalCandidate(ctx context.Context, c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
+	countRenders(ctx, 1)
 	audio := RenderCandidate(c, note, dur)
 	trimmed := TrimOrPad(audio, len(target))
 	rawRMS := CalcRMS(trimmed)

@@ -8,6 +8,7 @@ import (
 
 // GAConfig holds genetic algorithm parameters.
 type GAConfig struct {
+	Seed              int64   // Random stream seed; GAStep derives one per island from Config.Seed
 	Population        int     // Population size (must be even, max 32)
 	Generations       int     // Number of generations
 	TournamentK       int     // Tournament selection size
@@ -20,6 +21,7 @@ type GAConfig struct {
 // DefaultGAConfig returns sensible GA defaults.
 func DefaultGAConfig() GAConfig {
 	return GAConfig{
+		Seed:              42,
 		Population:        32,
 		Generations:       200,
 		TournamentK:       3,
@@ -56,7 +58,7 @@ type GA struct {
 // NewGA creates a genetic algorithm with a seed population.
 func NewGA(seed []*Candidate, fitnesses []float64, features []TargetFeatures, cfg GAConfig) *GA {
 	ga := &GA{
-		rng:             rand.New(rand.NewSource(42)),
+		rng:             rand.New(rand.NewSource(cfg.Seed)),
 		config:          cfg,
 		currentPop:      seed,
 		currentFit:      fitnesses,

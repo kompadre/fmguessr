@@ -100,6 +100,7 @@ func (opt *DiffOptimizer) SetSkipTopology(skip bool) {
 // cacheBestSpec renders the current bestPatch and caches its TemporalTimbreSpec + PCM.
 // Called after optimization phases to avoid re-rendering later.
 func (opt *DiffOptimizer) cacheBestSpec() {
+	countRenders(opt.ctx, 1)
 	pcm := RenderCandidate(opt.bestPatch, opt.note, opt.dur)
 	norm := NormalizeRMS(pcm)
 	opt.bestSpecPCM = pcm
@@ -234,6 +235,7 @@ phaseLoop:
 
 		improved := false
 
+		countRenders(opt.ctx, 1)
 		currPcm := RenderCandidate(opt.currentPatch, opt.note, opt.dur)
 		currNorm := NormalizeRMS(currPcm)
 		currSpecVec := ExtractTemporalTimbreSpec(currNorm, opt.sampleRate).ToExtendedVector()
@@ -460,6 +462,7 @@ func (opt *DiffOptimizer) buildJacobian(base *Candidate, knobs []KnobDef, currNo
 		deltaSteps[i] = delta
 	}
 
+	countRenders(opt.ctx, numKnobs)
 	// Render micro-shifted candidates individually for Jacobian computation
 	for i := 0; i < numKnobs; i++ {
 		pcm := RenderCandidate(cands[i], opt.note, opt.dur)

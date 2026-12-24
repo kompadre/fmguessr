@@ -3,6 +3,7 @@ package match
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"os"
 
@@ -10,42 +11,18 @@ import (
 	"github.com/go-audio/wav"
 )
 
-// DecodeWavBytes decodes WAV file bytes and returns mono float64 samples [-1, 1].
+// DecodeWavBytes decodes WAV file bytes and returns mono float64 samples [-1, 1],
+// resampled to RenderSampleRate so targets and renders share one time base.
 func DecodeWavBytes(data []byte) ([]float64, int, error) {
-	r := bytes.NewReader(data)
-	dec := wav.NewDecoder(r)
-	buf, err := dec.FullPCMBuffer()
+	samples, sampleRate, err := decodeWav(bytes.NewReader(data))
 	if err != nil {
 		return nil, 0, fmt.Errorf("decode wav bytes: %w", err)
 	}
-
-	sampleRate := buf.Format.SampleRate
-	numChans := buf.Format.NumChannels
-
-	mono := make([]float64, len(buf.Data)/numChans)
-	bitDepth := dec.BitDepth
-	maxVal := float64(int(1)<<(bitDepth-1) - 1)
-	if bitDepth == 8 {
-		maxVal = 127.0
-	}
-
-	for i := 0; i < len(mono); i++ {
-		sum := 0.0
-		for ch := 0; ch < numChans; ch++ {
-			sample := buf.Data[i*numChans+ch]
-			if bitDepth == 8 {
-				sum += float64(sample-128) / 128.0
-			} else {
-				sum += float64(sample) / maxVal
-			}
-		}
-		mono[i] = sum / float64(numChans)
-	}
-
-	return mono, sampleRate, nil
+	return samples, sampleRate, nil
 }
 
-// LoadWav reads a WAV file and returns mono float64 samples normalized to [-1, 1].
+// LoadWav reads a WAV file and returns mono float64 samples [-1, 1],
+// resampled to RenderSampleRate so targets and renders share one time base.
 func LoadWav(path string) ([]float64, int, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -53,10 +30,18 @@ func LoadWav(path string) ([]float64, int, error) {
 	}
 	defer f.Close()
 
-	dec := wav.NewDecoder(f)
-	buf, err := dec.FullPCMBuffer()
+	samples, sampleRate, err := decodeWav(f)
 	if err != nil {
 		return nil, 0, fmt.Errorf("decode wav: %w", err)
+	}
+	return samples, sampleRate, nil
+}
+
+func decodeWav(r io.ReadSeeker) ([]float64, int, error) {
+	dec := wav.NewDecoder(r)
+	buf, err := dec.FullPCMBuffer()
+	if err != nil {
+		return nil, 0, err
 	}
 
 	sampleRate := buf.Format.SampleRate
@@ -82,7 +67,7 @@ func LoadWav(path string) ([]float64, int, error) {
 		mono[i] = sum / float64(numChans)
 	}
 
-	return mono, sampleRate, nil
+	return Resample(mono, sampleRate, RenderSampleRate), RenderSampleRate, nil
 }
 
 // SaveWav encodes float64 PCM samples [-1, 1] to a 16-bit mono WAV file.

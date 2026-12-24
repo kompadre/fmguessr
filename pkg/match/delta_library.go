@@ -91,7 +91,14 @@ func BuildDeltaLibrary(cb *Codebook) *DeltaLibrary {
 	}
 
 	// Build KnobDeltaLibrary for each bucket
-	for key, bucket := range buckets {
+	// (sorted: map order would make runs unrepeatable)
+	keys := make([]string, 0, len(buckets))
+	for key := range buckets {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		bucket := buckets[key]
 		role := string(key[0])
 		knobName := key[2:]
 
@@ -185,7 +192,10 @@ func buildKnobDeltaLibrary(positions []int, rng *rand.Rand) *KnobDeltaLibrary {
 			entries = append(entries, dEntry{d, c})
 		}
 		sort.Slice(entries, func(i, j int) bool {
-			return entries[i].count > entries[j].count
+			if entries[i].count != entries[j].count {
+				return entries[i].count > entries[j].count
+			}
+			return entries[i].delta < entries[j].delta
 		})
 		// Take top 2 from each bin (positive and negative if both exist)
 		taken := make(map[int]bool)

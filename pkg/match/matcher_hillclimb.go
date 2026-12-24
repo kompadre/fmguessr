@@ -27,7 +27,7 @@ func (s *HillClimbStep) Run(ctx context.Context, in MatcherInput) MatcherResult 
 	best := in.Cohort.Best
 	gaBestDist := best.Fitness
 
-	liveOpt := NewLiveOptimizer(ctx, target, &best, 500, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS).WithTargetMel(in.TargetMel)
+	liveOpt := NewLiveOptimizer(ctx, target, &best, 500, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS).WithTargetMel(in.TargetMel).WithRNG(newStreamRNG(cfg.Seed, s.Name()))
 	finalPatch := liveOpt.Run()
 	finalDist := liveOpt.bestDist
 
@@ -42,7 +42,7 @@ func (s *HillClimbStep) Run(ctx context.Context, in MatcherInput) MatcherResult 
 		fmt.Printf("[%dms] Phase 3 final distance: %.6f (GA was: %.6f)\n", logMs(), finalDist, gaBestDist)
 	}
 
-	finalDistBlended := evaluateSingleCandidate(finalPatch, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
+	finalDistBlended := evaluateSingleCandidate(ctx, finalPatch, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
 	if finalDistBlended < gaBestDist {
 		result.Cohort.Best = *finalPatch
 		result.Cohort.Best.Fitness = finalDistBlended

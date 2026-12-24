@@ -11,7 +11,7 @@ import (
 
 // RunOperatorMiniGA executes an ultra-fast local mini-GA (5-10 generations) that cross-breeds
 // modular operator blocks across top candidate patches and algorithm topologies.
-func RunOperatorMiniGA(ctx context.Context, parents []*Candidate, targetNorm []float64, note uint8, dur time.Duration, rawTargetRMS float64, generations int, popSize int, verbose bool) *Candidate {
+func RunOperatorMiniGA(ctx context.Context, rng *rand.Rand, parents []*Candidate, targetNorm []float64, note uint8, dur time.Duration, rawTargetRMS float64, generations int, popSize int, verbose bool) *Candidate {
 	if len(parents) == 0 {
 		return nil
 	}
@@ -21,8 +21,6 @@ func RunOperatorMiniGA(ctx context.Context, parents []*Candidate, targetNorm []f
 	if popSize%2 != 0 {
 		popSize++
 	}
-
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	// Best overall tracking
 	var bestCand *Candidate

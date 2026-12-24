@@ -29,6 +29,8 @@ func main() {
 	cspoaBudget := flag.Int("cspoa-budget", 5000, "CSPOA render budget")
 	classifier := flag.String("classifier", "", "path to patch classifier ONNX model (optional)")
 	classifierOnly := flag.Bool("classifier-only", false, "skip GA, return best classifier predictions only")
+	maxRenders := flag.Int("max-renders", 0, "stop matching after N renders, repeatable unlike -budget-seconds (0=unlimited)")
+	seed := flag.Int64("seed", 1, "random seed; same seed and settings give the same patch")
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
 	encoderPath := flag.String("encoder", "", "path to 1D ResNet ONNX encoder model for trajectory distance (optional)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
@@ -225,6 +227,8 @@ func main() {
 		ClassifierPath:       *classifier,
 		ClassifierOnly:       *classifierOnly,
 		Ctx:                  ctx,
+		Seed:                 *seed,
+		MaxRenders:           *maxRenders,
 		Encoder:              encoder,
 		TargetTrajectory:     trajectorySpec,
 		TargetLFOSpectrum:    lfoSpectrum,
@@ -243,7 +247,7 @@ func main() {
 	result := match.Run(target, features, cfg)
 
 	fmt.Println("===")
-	fmt.Printf("Best match found (distance=%.6f, %d evaluations):\n", result.BestDist, result.Iters)
+	fmt.Printf("Best match found (distance=%.6f, %d renders, seed %d):\n", result.BestDist, result.Renders, *seed)
 	fmt.Println(result.Best.String())
 
 	// Print Timbral Top 5

@@ -41,7 +41,7 @@ func (s *NNRefine) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		initialPatch = &in.Cohort.Best
 	}
 
-	liveOpt := NewLiveOptimizer(ctx, target, initialPatch, 1000, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS).WithTargetMel(in.TargetMel)
+	liveOpt := NewLiveOptimizer(ctx, target, initialPatch, 1000, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS).WithTargetMel(in.TargetMel).WithRNG(newStreamRNG(cfg.Seed, s.Name()))
 	in.State.LiveOpt = liveOpt
 	refined := liveOpt.Run()
 	diffOpt := NewDiffOptimizer(ctx, target, refined, 5, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS)

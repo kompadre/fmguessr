@@ -56,11 +56,13 @@ func (s *FormantRefineStep) Run(ctx context.Context, in MatcherInput) MatcherRes
 		seenFormant[sig] = true
 
 		refined, fDist := FormantRefine(
+			ctx,
 			src, targetFormants,
 			noteFreq, cfg.MIDINote, cfg.RenderDur,
 			target, rawTargetRMS, in.TargetMel,
 			src.Fitness, 0.10, 5, false,
 		)
+		countRenders(ctx, 1)
 		refAudio := RenderCandidate(refined, cfg.MIDINote, cfg.RenderDur)
 		refNorm := NormalizeRMS(TrimOrPad(refAudio, len(target)))
 		mDist := MelCosineDistanceCached(in.TargetMel, refNorm, RenderSampleRate)
@@ -90,7 +92,7 @@ func (s *FormantRefineStep) Run(ctx context.Context, in MatcherInput) MatcherRes
 	}
 
 	if len(results) > 0 {
-		formantBestDist := evaluateSingleCandidate(results[0].cand, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
+		formantBestDist := evaluateSingleCandidate(ctx, results[0].cand, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
 		if in.Cohort.Best == EmptyCandidate || formantBestDist < in.Cohort.Best.Fitness {
 			result.Cohort.Best = *results[0].cand
 			result.Cohort.Best.Fitness = formantBestDist

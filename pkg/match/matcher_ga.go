@@ -3,7 +3,6 @@ package match
 import (
 	"context"
 	"math"
-	"math/rand"
 	"time"
 )
 
@@ -32,7 +31,7 @@ func (s *GAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	cfg.GA.Population = popSize
 	candidatesPerIsland := popSize / 32
 
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	rng := newStreamRNG(cfg.Seed, "ga-init")
 
 	// Use codebook knnMap from state (populated by CodebookSearch)
 	knnMap := in.State.KNNMap
@@ -107,6 +106,7 @@ func (s *GAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		}
 		islandGAConfig := cfg.GA
 		islandGAConfig.Population = candidatesPerIsland
+		islandGAConfig.Seed = deriveSeed(cfg.Seed, "ga-island", algo)
 		islandGAs[algo] = NewGA(islands[algo], islandFits[algo], islandFeats[algo], islandGAConfig)
 	}
 
@@ -170,8 +170,8 @@ nicheLoop:
 		for algo := 0; algo < 32; algo++ {
 			if islandGAs[algo] != nil {
 				ib := islandGAs[algo].Best()
-				if ib != nil && ib.Fitness < bestIslandFit {
-					bestIslandFit = ib.Fitness
+				if fit := islandGAs[algo].BestFitness(); ib != nil && fit < bestIslandFit {
+					bestIslandFit = fit
 					bestIslandCand = ib
 				}
 			}
@@ -204,7 +204,9 @@ nicheLoop:
 				}
 			}
 		}
-		globalGA := NewGA(globalSeed, globalFits, globalFeats, cfg.GA)
+		globalGAConfig := cfg.GA
+		globalGAConfig.Seed = deriveSeed(cfg.Seed, "ga-global", 0)
+		globalGA := NewGA(globalSeed, globalFits, globalFeats, globalGAConfig)
 		prevBestFit := math.MaxFloat64
 		convergeGens := 0
 		convergeGens_threshold := 0.001

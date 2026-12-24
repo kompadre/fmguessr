@@ -1,6 +1,7 @@
 package match
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"time"
@@ -266,6 +267,7 @@ func formantMatchAlgorithm(targetFormants []FormantPeak, algo uint8, noteFreq fl
 // AND mel distance stays within (1+tolerance) × originalMelDist.
 // Runs maxIter passes (each pass sweeps all knobs).
 func FormantRefine(
+	ctx context.Context,
 	cand *Candidate,
 	targetFormants []FormantPeak,
 	noteFreq float64,
@@ -309,6 +311,9 @@ func FormantRefine(
 				}
 
 				// Check mel constraint
+				if !reserveRenders(ctx, 1) {
+					return best, bestFormantDist
+				}
 				trialAudio := RenderCandidate(trial, note, dur)
 				trialNorm := NormalizeRMS(TrimOrPad(trialAudio, len(target)))
 				trialMelDist := MelCosineDistanceCached(targetMel, trialNorm, RenderSampleRate)
@@ -332,6 +337,7 @@ func FormantRefine(
 
 		if verbose {
 			// Check current mel distance
+			countRenders(ctx, 1)
 			bestAudio := RenderCandidate(best, note, dur)
 			bestNorm := NormalizeRMS(TrimOrPad(bestAudio, len(target)))
 			currentMel := MelCosineDistanceCached(targetMel, bestNorm, RenderSampleRate)
