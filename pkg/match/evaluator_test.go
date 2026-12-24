@@ -34,7 +34,7 @@ func TestViewsSeparateTimbreFromEnvelope(t *testing.T) {
 func TestFitnessBatchReplacesInheritedScores(t *testing.T) {
 	eval := evaluatorFor(SquareBase(), 60, 500*time.Millisecond)
 	child := SineBase()
-	child.Fitness, child.Scores = 0.001, [NumScoreTypes]float64{0.001, 0.001, 0.001}
+	child.Fitness, child.Scores = 0.001, [NumScoreTypes]float64{0.001, 0.001}
 	fits, _ := eval.FitnessBatch(context.Background(), []*Candidate{child})
 	if child.Fitness != fits[0] || child.Fitness == 0.001 {
 		t.Errorf("Fitness %g, want the new score %g", child.Fitness, fits[0])
@@ -52,7 +52,7 @@ func TestReportedDistancesMatchExportedPatches(t *testing.T) {
 	if res.BestDist != res.Top[0].Fitness {
 		t.Errorf("BestDist %g but Top[0] is %g", res.BestDist, res.Top[0].Fitness)
 	}
-	for name, list := range map[string][]*Candidate{"top": res.Top, "timbral": res.TimbralTop5, "full": res.FullTop5, "formant": res.FormantTop5} {
+	for name, list := range map[string][]*Candidate{"top": res.Top, "timbral": res.TimbralTop5, "full": res.FullTop5} {
 		if len(list) == 0 {
 			t.Errorf("%s list is empty", name)
 		}

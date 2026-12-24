@@ -53,8 +53,7 @@ var EmptyCandidate Candidate
 const (
 	ScoreTimbre   = 0
 	ScoreTemporal = 1
-	ScoreFormant  = 2
-	NumScoreTypes = 3
+	NumScoreTypes = 2
 )
 
 // nanScores returns a Scores array initialized to NaN (not scored).

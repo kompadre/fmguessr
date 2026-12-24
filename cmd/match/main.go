@@ -204,14 +204,6 @@ func main() {
 		}
 	}
 
-	// Print Formant Top 5
-	if len(result.FormantTop5) > 0 {
-		fmt.Printf("\n--- Formant Top %d (formant-constrained refinement) ---\n", len(result.FormantTop5))
-		for i, c := range result.FormantTop5 {
-			fmt.Printf("  #%d: %s\n", i+1, c.String())
-		}
-	}
-
 	// Export .syx if requested
 	if *syxOut != "" {
 		fmt.Printf("Dumping result top: %v.\n", result.Top)

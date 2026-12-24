@@ -86,7 +86,6 @@ type Result struct {
 	TimbralTop5 []*Candidate // Top 5 by static timbre distance (deduplicated)
 	FullTop5    []*Candidate // Top 5 by temporal distance (deduplicated)
 	Favorites   []*Candidate // Candidates appearing in both TimbralTop5 and FullTop5
-	FormantTop5 []*Candidate // Top 5 by formant-constrained refinement
 	SeenBefore  bool                  // codebook match found with dist <= 1e-3
 	BestMatch   *CodebookMatchDetails // best codebook match metadata
 }
@@ -161,9 +160,9 @@ func loadCodebooksOnce(codebookPath string, verbose bool) loadedCodebooks {
 	return cb
 }
 
-// Run executes the matching pipeline: codebook search → formant generation →
+// Run executes the matching pipeline: codebook search →
 // NN prediction → NN refinement → beam search → CSPOA → classifier → GA →
-// hill climbing → formant refinement. Each step is a Matcher that returns
+// hill climbing. Each step is a Matcher that returns
 // partial results reconciled into a shared ResultsCohort.
 func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	runStart = time.Now()
@@ -217,7 +216,6 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	}
 	steps := []stepDef{
 		{&CodebookSearch{}, 0},
-		{&FormantGenerate{}, 10},
 		{&NNPredict{}, 20},
 		{&NNRefine{}, 25},
 		{&BeamSearch{}, 35},
@@ -225,7 +223,6 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		{&ClassifierStep{}, 45},
 		{&GAStep{}, 50},
 		{&HillClimbStep{}, 80},
-		{&FormantRefineStep{}, 90},
 	}
 
 	if slices.Contains(cfg.Steps, "RandomSearch") {

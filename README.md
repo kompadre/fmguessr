@@ -1,14 +1,12 @@
 # fmguessr
 
-DX7 FM synthesizer patch matcher. Uses genetic algorithms, formant analysis, CNN classification, MLP prediction, and hill-climbing to match target audio WAV files and generate DX7 `.syx` bank files.
+DX7 FM synthesizer patch matcher. Uses genetic algorithms, CNN classification, MLP prediction, and hill-climbing to match target audio WAV files and generate DX7 `.syx` bank files.
 
 **Browser frontend:** [OpenPatches](https://github.com/kompadre/openpatches) (live at [openpatch.es](https://openpatch.es))
 
 ## Features
 
 - **Matcher Pipeline:** Modular 10-step pipeline — each step is a `Matcher` interface with early-return support, reconciled into a shared `ResultsCohort` after each step.
-- **Formant Candidate Generation:** Extracts spectral envelope peaks (F1/F2/F3) from target, generates DX7 candidates whose FM sidebands match. Zero-render, pure math.
-- **Formant-Constrained Refinement:** Optimizes candidates on formant distance while keeping mel distance within 10% tolerance.
 - **CNN Patch Classifier:** 128×128 mel spectrogram → CNN → identifies presets from codebook. Can short-circuit the pipeline on high confidence (≥0.99).
 - **MLP Predictor (~2ms):** Predicts DX7 parameters from 256-bin timbre spectrum.
 - **Preset Codebook:** Dual KNN lookup (fingerprint + timbre) for instant GA seeding.
@@ -129,7 +127,7 @@ from `assets/clap/` (gitignored with the rest of `assets/`): `preprocessor_confi
 ./server -port 8080 -model model.onnx -codebook dx7_codebook.bin
 ```
 
-- `POST /api/probe` — Analyze WAV envelope/pitch/formants (truncates to 2s centered on energy peak, ~5s). Returns `read_ms`, `decode_ms`, `probe_ms`, `peak_f0_hz`.
+- `POST /api/probe` — Analyze WAV envelope/pitch (truncates to 2s centered on energy peak, ~5s). Returns `read_ms`, `decode_ms`, `probe_ms`, `peak_f0_hz`.
 - `POST /api/match` — Async matching (returns job ID, poll `GET /api/status/:id`)
 - `POST /api/play` — Render patch to WAV
 - `POST /api/voice` — Extract voice data from .syx
@@ -144,35 +142,32 @@ See [API.md in openpatches](https://github.com/kompadre/openpatches/blob/main/AP
 
 ```
 target.wav
-  ├─→ Matcher Pipeline (10 steps, each reconciled into ResultsCohort):
+  ├─→ Matcher Pipeline (8 steps, each reconciled into ResultsCohort):
   │     1. CodebookSearch    — dual KNN (fingerprint + timbre)
-  │     2. FormantGenerate   — spectral envelope → DX7 candidates
-  │     3. NNPredict         — MLP probe predictor
-  │     4. NNRefine          — LiveOptimizer + DiffOptimizer on best NN
-  │     5. BeamSearch        — constructive operator-by-operator
-  │     6. CSPOAStep         — progressive operator attachment
-  │     7. ClassifierStep    — ONNX CNN (can early-return on conf ≥ 0.99)
-  │     8. GAStep            — 32-island niche → global convergence
-  │     9. HillClimbStep     — LiveOptimizer + DiffOptimizer on GA best
-  │    10. FormantRefineStep — formant-constrained refinement
+  │     2. NNPredict         — MLP probe predictor
+  │     3. NNRefine          — LiveOptimizer + DiffOptimizer on best NN
+  │     4. BeamSearch        — constructive operator-by-operator
+  │     5. CSPOAStep         — progressive operator attachment
+  │     6. ClassifierStep    — ONNX CNN (can early-return on conf ≥ 0.99)
+  │     7. GAStep            — 32-island niche → global convergence
+  │     8. HillClimbStep     — LiveOptimizer + DiffOptimizer on GA best
   ├─→ Finalize: rescue → top-32 assembly → carrier calibration → temporal re-eval
   └─→ DX7 .syx export (top-32 candidates from diverse sources)
 ```
 
 ## Result Buckets
 
-The matcher produces 5 result categories:
+The matcher produces 4 result categories:
 
-- **Top 32** — Diverse candidates from island bests + formant + NN + GA (for .syx export)
+- **Top 32** — Diverse candidates from island bests + NN + GA (for .syx export)
 - **TimbralTop5** — Best by static timbre distance
 - **FullTop5** — Best by temporal distance (DiffOptimizer-refined)
-- **FormantTop5** — Best by formant-constrained refinement
 - **Favorites** — Candidates appearing in both TimbralTop5 and FullTop5
 
 ## Key Types
 
 - `Candidate` — DX7 patch with `RawBase [128]byte`, `Scores [NumScoreTypes]float64`, `Fitness`
-- `ResultsCohort` — Best + Timbral[5] + Full[5] + Formant[5] (fixed-size arrays)
+- `ResultsCohort` — Best + Timbral[5] + Full[5] (fixed-size arrays)
 - `Matcher` interface — `Name() string` + `Run(ctx, MatcherInput) MatcherResult`
 
 ## Audio Tour

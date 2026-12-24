@@ -44,10 +44,6 @@ func finalize(
 		c := cohort.Full[i]
 		addUnique(&c)
 	}
-	for i := 0; i < cohort.FormantN; i++ {
-		c := cohort.Formant[i]
-		addUnique(&c)
-	}
 	for _, nc := range state.NNCandidates {
 		c := *nc
 		addUnique(&c)
@@ -83,11 +79,6 @@ func finalize(
 		c := cohort.Full[i]
 		fullTop5 = append(fullTop5, &c)
 	}
-	formantTop5 := make([]*Candidate, 0, cohort.FormantN)
-	for i := 0; i < cohort.FormantN; i++ {
-		c := cohort.Formant[i]
-		formantTop5 = append(formantTop5, &c)
-	}
 
 	favorites := findFavorites(timbralTop5, fullTop5)
 	if cfg.Verbose && len(favorites) > 0 {
@@ -103,7 +94,6 @@ func finalize(
 		TimbralTop5: timbralTop5,
 		FullTop5:    fullTop5,
 		Favorites:   favorites,
-		FormantTop5: formantTop5,
 		SeenBefore:  state.SeenBefore,
 		BestMatch:   state.BestMatch,
 	}

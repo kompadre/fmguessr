@@ -71,25 +71,23 @@ type Matcher interface {
 
 **Pipeline steps** (in order, each in its own `matcher_*.go` file):
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
-2. `FormantGenerate` — spectral envelope → DX7 candidates, populates `State.FormantPeaks`
-3. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
-4. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
-5. `BeamSearch` — constructive beam search, populates `State.BeamResult`
-6. `CSPOAStep` — progressive operator attachment
-7. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
-8. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
-9. `HillClimbStep` — LiveOptimizer + DiffOptimizer on GA best
-10. `FormantRefineStep` — formant-constrained refinement, re-evaluates Fitness for correct mel distance
+2. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
+3. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
+4. `BeamSearch` — constructive beam search, populates `State.BeamResult`
+5. `CSPOAStep` — progressive operator attachment
+6. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
+7. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
+8. `HillClimbStep` — LiveOptimizer + DiffOptimizer on GA best
 
 **Key types** (`matcher_types.go`):
-- `ResultsCohort` — Best + Timbral[5] + Full[5] + Formant[5] (fixed-size arrays, zero-allocation)
-- `MatcherState` — shared mutable state between steps (NNCandidates, FormantPeaks, KNNMap, BeamResult, LiveOpt, SeenBefore, BestMatch, etc.)
+- `ResultsCohort` — Best + Timbral[5] + Full[5] (fixed-size arrays, zero-allocation)
+- `MatcherState` — shared mutable state between steps (NNCandidates, KNNMap, BeamResult, LiveOpt, SeenBefore, BestMatch, etc.)
 - `Reconcile(other ResultsCohort)` — sorted insert with dedup by `Encode()`
 
 ### Candidate Layout
 
 - `RawBase [128]byte` — fixed-size DX7 patch template. `NoRawBase` (all zeros) = no template.
-- `Scores [NumScoreTypes]float64` — one per view: `ScoreTimbre` (static spectrum), `ScoreTemporal` (movement over time), `ScoreFormant`. Filled by `Evaluator.ScoreViews`; `math.NaN()` = not scored.
+- `Scores [NumScoreTypes]float64` — one per view: `ScoreTimbre` (static spectrum), `ScoreTemporal` (movement over time). Filled by `Evaluator.ScoreViews`; `math.NaN()` = not scored.
 - `EmptyCandidate` — zero-value sentinel for uninitialized cohort slots.
 - `nanScores()` — returns a Scores array initialized to NaN.
 - `Fitness = math.MaxFloat64` means unevaluated.
@@ -118,20 +116,12 @@ type Matcher interface {
 
 **Distance metrics:**
 - Primary: `MelCosineDistanceCached` — cosine on 128×128 mel spectrogram (16384-dim).
-- Formant: spectral envelope peak matching (greedy nearest-neighbor, freq+amp). Used for candidate generation and post-GA refinement.
-
-**Formant synthesis:**
-- `ExtractFormants`: cepstral envelope + peak-picking → F1/F2/F3/F4 in Hz.
-- `PredictSpectralPeaks`: Bessel function FM sideband prediction from DX7 patch params.
-- `GenerateFormantCandidates`: maps target formants to DX7 operator ratios.
-- `FormantRefine`: constrained optimization — minimizes formant distance while keeping mel ≤ 110%.
-- Probe endpoint returns `F1Hz`, `F2Hz`, `F3Hz`, `peak_f0_hz`.
 
 **GA convergence:**
 - Absolute threshold (0.001), 5-gen patience, min 20 global gens.
 - Settle phase: 5 quiet generations to confirm convergence (no injection).
 - Line search: batched into single `FitnessBatch` call.
-- Top-32 export: diverse assembly from island bests + formant + NN + GA.
+- Top-32 export: diverse assembly from island bests + NN + GA.
 
 **Caching:**
 - Mel filterbank: `getMelFilterbank()` via `sync.Once`.

@@ -214,7 +214,7 @@ func runOne(base Row, p *prepared, v Variant, j *judge, codebook, model string) 
 	return append(rows, r), nil
 }
 
-var defaultSteps = []string{"CodebookSearch", "FormantGenerate", "NNPredict", "NNRefine", "GAStep", "HillClimbStep", "FormantRefineStep"}
+var defaultSteps = []string{"CodebookSearch", "NNPredict", "NNRefine", "GAStep", "HillClimbStep"}
 
 func parseVariant(name string, v Variant) (Variant, error) {
 	v.Name = name

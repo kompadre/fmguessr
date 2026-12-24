@@ -13,10 +13,8 @@ type ResultsCohort struct {
 	Best     Candidate
 	Timbral  [MaxCohortLen]Candidate
 	Full     [MaxCohortLen]Candidate
-	Formant  [MaxCohortLen]Candidate
 	TimbralN int
 	FullN    int
-	FormantN int
 }
 
 // CodebookMatchDetails provides metadata for the top codebook match.
@@ -29,7 +27,6 @@ type CodebookMatchDetails struct {
 
 type MatcherState struct {
 	NNCandidates  []*Candidate
-	FormantPeaks  []FormantPeak
 	ClassifierMap map[uint8]int
 	LiveOptBest   *Candidate
 	LiveOpt       *LiveOptimizer // for permutation candidate generation in GA
@@ -83,9 +80,6 @@ func scoreCohort(ctx context.Context, eval *Evaluator, in ResultsCohort) Results
 		if i < in.FullN {
 			add(in.Full[i])
 		}
-		if i < in.FormantN {
-			add(in.Formant[i])
-		}
 	}
 	eval.ScoreViews(ctx, cands)
 
@@ -93,7 +87,6 @@ func scoreCohort(ctx context.Context, eval *Evaluator, in ResultsCohort) Results
 	for _, c := range cands {
 		insertIntoCohort(out.Timbral[:], &out.TimbralN, *c, ScoreTimbre)
 		insertIntoCohort(out.Full[:], &out.FullN, *c, ScoreTemporal)
-		insertIntoCohort(out.Formant[:], &out.FormantN, *c, ScoreFormant)
 	}
 	return out
 }
@@ -117,13 +110,6 @@ func (rc *ResultsCohort) Reconcile(other ResultsCohort) {
 			continue
 		}
 		insertIntoCohort(rc.Full[:], &rc.FullN, c, ScoreTemporal)
-	}
-	for i := 0; i < other.FormantN; i++ {
-		c := other.Formant[i]
-		if c == EmptyCandidate || c.Fitness >= math.MaxFloat64 {
-			continue
-		}
-		insertIntoCohort(rc.Formant[:], &rc.FormantN, c, ScoreFormant)
 	}
 }
 

@@ -23,7 +23,6 @@ type Evaluator struct {
 	// Target side of the per-view scores, built on first use by ScoreViews.
 	viewsOnce sync.Once
 	temporal  TemporalTimbreSpec
-	formants  []FormantPeak
 }
 
 // NewEvaluator prepares the target once for repeated scoring.
@@ -122,15 +121,12 @@ func (e *Evaluator) FitnessBatch(ctx context.Context, candidates []*Candidate) (
 //
 //	ScoreTimbre   - spectrum of the stable part, blind to envelopes and modulation
 //	ScoreTemporal - spectrum per phase, loudness envelope and spectral flux over time
-//	ScoreFormant  - resonance peaks (NaN if the target has none)
 //
 // Used to rank final results, so it always renders, even once the render budget is spent.
 func (e *Evaluator) ScoreViews(ctx context.Context, candidates []*Candidate) {
 	e.viewsOnce.Do(func() {
 		e.temporal = ExtractTemporalTimbreSpec(e.Target, RenderSampleRate)
-		e.formants = ExtractFormants(e.Target, RenderSampleRate, 4)
 	})
-	noteFreq := 440.0 * math.Pow(2, float64(int(e.Note)-69)/12.0)
 
 	countRenders(ctx, len(candidates))
 	parallelFor(len(candidates), func(i int) {
@@ -141,9 +137,6 @@ func (e *Evaluator) ScoreViews(ctx context.Context, candidates []*Candidate) {
 		c.Scores = nanScores()
 		c.Scores[ScoreTimbre] = cosineSpecDistance(e.temporal.StaticSpec, spec.StaticSpec)
 		c.Scores[ScoreTemporal] = TemporalTimbreDistance(e.temporal, spec)
-		if len(e.formants) > 0 {
-			c.Scores[ScoreFormant] = FormantDistance(e.formants, PredictSpectralPeaks(c, noteFreq))
-		}
 	})
 }
 

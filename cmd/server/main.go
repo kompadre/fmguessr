@@ -65,7 +65,6 @@ type Job struct {
 	TimbralMatches  []MatchResult `json:"timbral_matches,omitempty"`
 	FullMatches     []MatchResult `json:"full_matches,omitempty"`
 	Favorites       []MatchResult `json:"favorites,omitempty"`
-	FormantMatches  []MatchResult `json:"formant_matches,omitempty"`
 
 	// Internal fields
 	audioSamples []float64
@@ -301,27 +300,6 @@ func (s *Server) processJob(job *Job) {
 		})
 	}
 
-	// Render Formant Top 5 to WAV files
-	var formantMatches []MatchResult
-	for rank, cand := range result.FormantTop5 {
-		candAudio := match.RenderCandidateWithGate(cand, uint8(midiNote), gateDur, matchCfg.RenderDur)
-		wavPath := filepath.Join(jobDir, fmt.Sprintf("formant_%d.wav", rank+1))
-
-		if err := match.SaveWav(wavPath, candAudio, match.RenderSampleRate); err != nil {
-			s.failJob(job, fmt.Sprintf("failed to save formant candidate WAV: %v", err))
-			return
-		}
-
-		formantMatches = append(formantMatches, MatchResult{
-			Rank:      rank + 1,
-			Algorithm: int(cand.Algorithm + 1),
-			Feedback:  int(cand.Feedback),
-			Distance:  cand.Fitness,
-			WavURL:    fmt.Sprintf("/exports/%s/formant_%d.wav", job.ID, rank+1),
-			VoiceData: base64.StdEncoding.EncodeToString(cand.Encode()),
-		})
-	}
-
 	// Build Favorites: candidates in both TimbralTop5 and FullTop5
 	var favoriteMatches []MatchResult
 	fullSigs := make(map[string]bool, len(result.FullTop5))
@@ -358,7 +336,6 @@ func (s *Server) processJob(job *Job) {
 	job.Matches = matches
 	job.TimbralMatches = timbralMatches
 	job.FullMatches = fullMatches
-	job.FormantMatches = formantMatches
 	job.Favorites = favoriteMatches
 	s.mu.Unlock()
 
@@ -675,7 +652,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Extract a 2-second window centered on the energy peak (best transient).
-	// This preserves the attack/sustain where F0 and formants are most defined,
+	// This preserves the attack/sustain where F0 is most defined,
 	// rather than naively taking the first 2 seconds.
 	maxProbeSamples := sampleRate * 2
 	var peakF0Hz float64

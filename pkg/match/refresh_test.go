@@ -22,17 +22,3 @@ func TestCodebookRefreshed(t *testing.T) {
 		t.Errorf("timbre backfill added %d entries", n)
 	}
 }
-
-func TestFormantPeaksAreDistinct(t *testing.T) {
-	for name, c := range map[string]*Candidate{"saw": SawtoothBase(), "epiano": DecodeVoicePatch(epiano)} {
-		peaks := ExtractFormants(RenderCandidate(c, 60, time.Second), RenderSampleRate, 4)
-		if len(peaks) < 2 {
-			t.Errorf("%s: only %d peaks", name, len(peaks))
-		}
-		for i := 1; i < len(peaks); i++ {
-			if gap := peaks[i].Frequency - peaks[i-1].Frequency; gap < formantMinSpacingHz {
-				t.Errorf("%s: peaks %.1f Hz apart at %.1f Hz", name, gap, peaks[i].Frequency)
-			}
-		}
-	}
-}

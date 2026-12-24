@@ -19,7 +19,7 @@ type FeatureOverrides struct {
 	Harmonicity  *float64 // Harmonicity score override (0.0 - 1.0)
 }
 
-// ProbeResult holds detected envelope, timing, pitch, and formant analysis.
+// ProbeResult holds detected envelope, timing and pitch analysis.
 type ProbeResult struct {
 	// Envelope & Timing
 	AttackMs     float64 `json:"attack_ms"`
@@ -40,11 +40,6 @@ type ProbeResult struct {
 	Brightness         float64 `json:"brightness"`
 	Harmonicity        float64 `json:"harmonicity"`
 	SpectralCentroidHz float64 `json:"spectral_centroid_hz"`
-
-	// Formant Analysis (dominant spectral resonances)
-	F1Hz float64 `json:"f1_hz,omitempty"`
-	F2Hz float64 `json:"f2_hz,omitempty"`
-	F3Hz float64 `json:"f3_hz,omitempty"`
 
 	// Peak-scan F0 estimate (from best transient frame, before full pitch detection)
 	PeakF0Hz float64 `json:"peak_f0_hz,omitempty"`
@@ -158,7 +153,7 @@ func ApplyFeatureOverrides(f TargetFeatures, overrides FeatureOverrides) (Target
 	return f, midiNote
 }
 
-// ProbeAudio analyzes audio samples and computes envelope, pitch, and formant features.
+// ProbeAudio analyzes audio samples and computes envelope and pitch features.
 // Codebook matching and "seen before" detection are handled by the match pipeline (CodebookSearch step).
 func ProbeAudio(samples []float64, sampleRate int, overrides FeatureOverrides) ProbeResult {
 	norm := NormalizeRMS(samples)
@@ -188,18 +183,6 @@ func ProbeAudio(samples []float64, sampleRate int, overrides FeatureOverrides) P
 		Brightness:         features.BrightnessScore,
 		Harmonicity:        features.Harmonicity,
 		SpectralCentroidHz: features.SpectralCentroidHz,
-	}
-
-	// Formant extraction (~1ms)
-	formants := ExtractFormants(norm, sampleRate, 3)
-	if len(formants) > 0 {
-		res.F1Hz = formants[0].Frequency
-	}
-	if len(formants) > 1 {
-		res.F2Hz = formants[1].Frequency
-	}
-	if len(formants) > 2 {
-		res.F3Hz = formants[2].Frequency
 	}
 
 	return res
