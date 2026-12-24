@@ -3,6 +3,8 @@ package match
 import (
 	"context"
 	"fmt"
+	"math"
+	"slices"
 	"time"
 )
 
@@ -41,10 +43,26 @@ type Config struct {
 	// Cancel or set deadline to stop matching early.
 	Ctx context.Context
 
+	// Steps limits the pipeline to the named steps, in pipeline order (nil = all).
+	Steps []string
+
+	// OnStep, if set, is called after every step, failed ones included.
+	OnStep func(StepReport)
+
 	// Optimization budget: skip expensive optimization on candidates
 	// whose distance exceeds bestKnown * (1 + OptMargin).
 	// Default 0.3 = allow optimization up to 30% worse than best.
 	OptMargin float64
+}
+
+// StepReport says what one pipeline step cost and what it gained.
+type StepReport struct {
+	Name          string
+	Renders       int
+	Elapsed       time.Duration
+	Before, After float64   // best fitness; math.MaxFloat64 = nothing found yet
+	Best          Candidate // best patch after the step
+	Err           error     // the step failed and contributed nothing
 }
 
 // DefaultConfig returns sensible defaults.
@@ -163,7 +181,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		targetRMS = CalcRMS(target)
 	}
 	gate := time.Duration(0)
-	if end, cutOff := noteEnd(target, RenderSampleRate); end < len(target) {
+	if end, cutOff := NoteEnd(target, RenderSampleRate); end < len(target) {
 		held := time.Duration(end) * time.Second / RenderSampleRate
 		if cutOff {
 			// Nobody knows how it would have gone on: compare only what was recorded.
@@ -210,7 +228,21 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		{&FormantRefineStep{}, 90},
 	}
 
+	if slices.Contains(cfg.Steps, "RandomSearch") {
+		steps = append(steps, stepDef{&RandomSearch{}, 50})
+	}
+
+	bestFitness := func() float64 {
+		if cohort.Best == EmptyCandidate {
+			return math.MaxFloat64
+		}
+		return cohort.Best.Fitness
+	}
+
 	for _, sd := range steps {
+		if cfg.Steps != nil && !slices.Contains(cfg.Steps, sd.matcher.Name()) {
+			continue
+		}
 		reportProgress(cfg, sd.startPct, fmt.Sprintf("Running: %s", sd.matcher.Name()))
 
 		in := MatcherInput{
@@ -224,9 +256,24 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 			State:     &state,
 		}
 
+		start, rendersBefore, before := time.Now(), meter.used.Load(), bestFitness()
 		result := sd.matcher.Run(ctx, in)
+		report := func() {
+			if cfg.OnStep != nil {
+				cfg.OnStep(StepReport{
+					Name:    sd.matcher.Name(),
+					Renders: int(meter.used.Load() - rendersBefore),
+					Elapsed: time.Since(start),
+					Before:  before,
+					After:   bestFitness(),
+					Best:    cohort.Best,
+					Err:     result.Err,
+				})
+			}
+		}
 
 		if result.Err != nil {
+			report()
 			if cfg.Verbose {
 				fmt.Printf("Step %s: %v (skipping)\n", sd.matcher.Name(), result.Err)
 			}
@@ -234,6 +281,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		}
 
 		cohort.Reconcile(scoreCohort(ctx, eval, result.Cohort))
+		report()
 
 		if result.EarlyReturn {
 			if cfg.Verbose {

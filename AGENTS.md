@@ -40,6 +40,20 @@ go test -v -tags regression ./tests/...  # Regression tests only
 go test -race ./pkg/match/...        # Race detector
 ```
 
+### Benchmark
+
+```bash
+go build -o bench/work/bench ./cmd/bench
+bench/work/bench prepare        # targets + codebook without the held-out patches (bench/split.json)
+bench/train_predictor.sh        # NN predictor trained without them
+bench/work/bench run -smoke     # 10 targets; without -smoke: all 40 dev targets
+bench/work/bench report
+```
+
+- Judge changes by the report's `spectrum`, `envelope`, `pitch` and `clap` columns, not by `fitness`: the search optimises fitness, so it always improves.
+- `-split test` is locked: only for final claims, never for tuning.
+- Never use the benchmark's codebook or model for real matches, or the full ones in the benchmark.
+
 ## Architecture
 
 `fmguessr` matches DX7 FM patches to target audio via genetic algorithms.

@@ -1,0 +1,440 @@
+[
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "DESCENT",
+    "note": 41,
+    "patch": "a74909ec1a364cc8",
+    "members": [
+      "a74909ec1a364cc8",
+      "d8380898dd53ff52"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "Trident",
+    "note": 53,
+    "cents": 37,
+    "patch": "7502cef43abbf7fa",
+    "members": [
+      "7502cef43abbf7fa"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "CHEAP DDL",
+    "note": 51,
+    "patch": "0d6b4aec5b013876",
+    "members": [
+      "0d6b4aec5b013876"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "CHORUS   2",
+    "note": 68,
+    "cents": 6,
+    "patch": "f3803db46a5a8d78",
+    "members": [
+      "f3803db46a5a8d78"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "TRB.MUTE 2",
+    "note": 74,
+    "patch": "98b6ab002a2f178c",
+    "members": [
+      "98b6ab002a2f178c"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "PLING    A",
+    "note": 47,
+    "cents": -6,
+    "patch": "f2a8a81cb3f7dbde",
+    "members": [
+      "f2a8a81cb3f7dbde"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "TPT.MUTE 1",
+    "note": 51,
+    "patch": "17085a9426be0ae8",
+    "members": [
+      "17085a9426be0ae8"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "Good-Vibes",
+    "note": 63,
+    "cents": -8,
+    "patch": "ecdc37c7ae512842",
+    "members": [
+      "ecdc37c7ae512842"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "E. DRUMS 3",
+    "note": 44,
+    "patch": "53f5b81fab1e88ba",
+    "members": [
+      "53f5b81fab1e88ba"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "E.GUITAR 2",
+    "note": 39,
+    "cents": 27,
+    "patch": "e8b5817ccfa14ea4",
+    "members": [
+      "e8b5817ccfa14ea4"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "Mr.Softee",
+    "note": 71,
+    "patch": "3cfea0d34f2f86e3",
+    "members": [
+      "3cfea0d34f2f86e3"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "Chariots",
+    "note": 43,
+    "cents": -24,
+    "patch": "647affc1bee9a000",
+    "members": [
+      "647affc1bee9a000"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "BALI GONG",
+    "note": 56,
+    "patch": "12bb8239d2d75186",
+    "members": [
+      "12bb8239d2d75186"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "Digi Pad \\",
+    "note": 66,
+    "cents": 42,
+    "patch": "d92c3f851da6a9eb",
+    "members": [
+      "d92c3f851da6a9eb"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "P.EGBRASS2",
+    "note": 50,
+    "patch": "09b5f5bd06094b25",
+    "members": [
+      "09b5f5bd06094b25"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "KC FLute4\\",
+    "note": 50,
+    "cents": -33,
+    "patch": "234c1ae5d0559ee0",
+    "members": [
+      "234c1ae5d0559ee0"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "SHIYAMISEN",
+    "note": 53,
+    "patch": "0d68c33add66a7c8",
+    "members": [
+      "0d68c33add66a7c8",
+      "bc5d4f5a1fa4d0c1"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "strikerpi3",
+    "note": 50,
+    "cents": 28,
+    "patch": "7cfb32755306c425",
+    "members": [
+      "7cfb32755306c425"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "patch",
+    "name": "CEMBALO  1",
+    "note": 36,
+    "patch": "dfb169984a4ee1af",
+    "members": [
+      "dfb169984a4ee1af"
+    ]
+  },
+  {
+    "split": "dev",
+    "tier": "rough",
+    "name": "Nu Island\\",
+    "note": 41,
+    "cents": 45,
+    "patch": "5772d9780230597f",
+    "members": [
+      "5772d9780230597f"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "Rock   PNO",
+    "note": 37,
+    "patch": "8985a126031a902f",
+    "members": [
+      "8985a126031a902f"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "W.BASS   1",
+    "note": 36,
+    "patch": "107988cc597bc9fa",
+    "members": [
+      "107988cc597bc9fa"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "ChimeClock",
+    "note": 45,
+    "patch": "727ceed59918b084",
+    "members": [
+      "727ceed59918b084"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "E.GUITAR 5",
+    "note": 58,
+    "cents": -11,
+    "patch": "41901c8c2776ca61",
+    "members": [
+      "41901c8c2776ca61"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "PIPES   3",
+    "note": 50,
+    "patch": "a1b8b9c899ce7510",
+    "members": [
+      "a1b8b9c899ce7510"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "VIOLIN   2",
+    "note": 50,
+    "cents": -48,
+    "patch": "f8d4342bb9a5d9f0",
+    "members": [
+      "f8d4342bb9a5d9f0"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "SYN CLAVCN",
+    "note": 58,
+    "patch": "fe891198134da02d",
+    "members": [
+      "fe891198134da02d"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "KUTABEACH",
+    "note": 73,
+    "cents": -24,
+    "patch": "45d5dea81aa32083",
+    "members": [
+      "45d5dea81aa32083"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "Shim pi",
+    "note": 58,
+    "patch": "a2b3f5114998b783",
+    "members": [
+      "a2b3f5114998b783"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "MuzakBox.7",
+    "note": 43,
+    "cents": 1,
+    "patch": "3ca471f92e87b1e1",
+    "members": [
+      "3ca471f92e87b1e1"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "Chorma 6 \\",
+    "note": 38,
+    "patch": "8cff399e3d0448a7",
+    "members": [
+      "8cff399e3d0448a7"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "TECH PULSE",
+    "note": 54,
+    "cents": 39,
+    "patch": "daa64e2ed3ca1a74",
+    "members": [
+      "daa64e2ed3ca1a74"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "Farf Out 2",
+    "note": 63,
+    "patch": "6bd57adef5df13f1",
+    "members": [
+      "6bd57adef5df13f1"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "T.BL-EXPA",
+    "note": 61,
+    "cents": 12,
+    "patch": "43c2c80c61716531",
+    "members": [
+      "43c2c80c61716531",
+      "1145851134140a96"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "CLAV ENS",
+    "note": 49,
+    "patch": "73ae5a7c918eacb0",
+    "members": [
+      "8c6434c9388e59ac",
+      "73ae5a7c918eacb0",
+      "d8ac96db19b996e5"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "DISTORTION",
+    "note": 52,
+    "cents": -4,
+    "patch": "3c7395af331bbd6a",
+    "members": [
+      "3c7395af331bbd6a"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "HYMNES KB",
+    "note": 67,
+    "patch": "96009eddf9b710f2",
+    "members": [
+      "96009eddf9b710f2"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "ORG-BRS BC",
+    "note": 40,
+    "cents": 1,
+    "patch": "a1be4e416a3dadf6",
+    "members": [
+      "a1be4e416a3dadf6"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "patch",
+    "name": "BRS-CHIME",
+    "note": 63,
+    "patch": "701a12e030e16685",
+    "members": [
+      "5b64a6fcc441fc39",
+      "701a12e030e16685",
+      "3538d7f7eb9f6dd6",
+      "9a511cebfd1574d9",
+      "807ab78423340d71",
+      "34cfa46b6ad8d5a5",
+      "6c4641c4ed4f52aa",
+      "15d1edd785b38b8c",
+      "642431ce47e40fd5",
+      "db323dd263e708c4",
+      "bbdd374f057b2e1e",
+      "4d1c77c22fff8236",
+      "8b444b5a80ff9752",
+      "9cf760571f4fe8a0",
+      "f27ce5ab8a818506"
+    ]
+  },
+  {
+    "split": "test",
+    "tier": "rough",
+    "name": "BRASS EN.6",
+    "note": 65,
+    "cents": 38,
+    "patch": "0b059d5ae8ceebe4",
+    "members": [
+      "0b059d5ae8ceebe4"
+    ]
+  }
+]

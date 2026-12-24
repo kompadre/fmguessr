@@ -50,3 +50,8 @@ temp_timdata/
 
 # Go workspace
 /go.work
+
+# Benchmark working files (bench/*.json is tracked)
+/bench/work/
+/bench/*.jsonl
+/cmd/bench/bench

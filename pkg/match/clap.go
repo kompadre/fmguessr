@@ -38,6 +38,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -405,8 +406,8 @@ func NewClapTagger(modelPath string) (*ClapTagger, error) {
 	return &ClapTagger{session: session, inputTensor: inputTensor, embedTensor: embedTensor}, nil
 }
 
-// scores runs one render: feature extraction, one inference, cosine against every baked prompt.
-func (t *ClapTagger) scores(samples []float64) ([]float64, error) {
+// Embed returns the unit-length CLAP embedding of 48 kHz audio.
+func (t *ClapTagger) Embed(samples []float64) ([]float32, error) {
 	mel, err := clapLogMel(samples)
 	if err != nil {
 		return nil, err
@@ -420,7 +421,26 @@ func (t *ClapTagger) scores(samples []float64) ([]float64, error) {
 	if err := t.session.Run(); err != nil {
 		return nil, fmt.Errorf("clap inference: %w", err)
 	}
-	return cosineAll(t.embedTensor.GetData()), nil
+	embed := slices.Clone(t.embedTensor.GetData())
+	norm := 0.0
+	for _, v := range embed {
+		norm += float64(v) * float64(v)
+	}
+	if norm = math.Sqrt(norm); norm > 0 {
+		for i := range embed {
+			embed[i] = float32(float64(embed[i]) / norm)
+		}
+	}
+	return embed, nil
+}
+
+// scores runs one render: feature extraction, one inference, cosine against every baked prompt.
+func (t *ClapTagger) scores(samples []float64) ([]float64, error) {
+	embed, err := t.Embed(samples)
+	if err != nil {
+		return nil, err
+	}
+	return cosineAll(embed), nil
 }
 
 // cosineAll: unit-normalize one embedding and dot it with every unit prompt (normalizing the baked

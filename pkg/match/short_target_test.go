@@ -26,7 +26,7 @@ func TestNoteEnd(t *testing.T) {
 		{"very short click", TrimOrPad(tone[:second/20], 2*second), 0.05, false},
 		{"silence", make([]float64, second), 1, false},
 	} {
-		end, cutOff := noteEnd(tc.samples, RenderSampleRate)
+		end, cutOff := NoteEnd(tc.samples, RenderSampleRate)
 		if got := float64(end) / second; math.Abs(got-tc.end) > 0.03 || cutOff != tc.cutOff {
 			t.Errorf("%s: ends at %.2fs (cut off %v), want %.2fs (%v)", tc.name, got, cutOff, tc.end, tc.cutOff)
 		}

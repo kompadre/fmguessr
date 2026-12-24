@@ -139,9 +139,9 @@ func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
 	return samples
 }
 
-// noteEnd finds where a target that is followed by silence stops sounding, and whether it was cut
+// NoteEnd finds where a target that is followed by silence stops sounding, and whether it was cut
 // off at full level rather than fading out. It returns len(samples) if it sounds until the end.
-func noteEnd(samples []float64, sampleRate int) (end int, cutOff bool) {
+func NoteEnd(samples []float64, sampleRate int) (end int, cutOff bool) {
 	const (
 		audible  = 0.01 // -40 dB below the loudest frame
 		cutLevel = 0.1  // still this loud when it stops: cut off
