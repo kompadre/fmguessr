@@ -231,8 +231,8 @@ func detectPitchCandidates(samples []float64, sampleRate, frameSize int, minHz f
 
 // ResolveNote picks the MIDI note to render at and how far the target is detuned from it, in
 // cents. A requestedNote >= 0 wins over detection; the detune is then only used if the detected
-// pitch is within half a semitone of that note. A detected pitch above highestKey gives a key two
-// octaves lower.
+// pitch is within half a semitone of that note in any octave, because patches often sound an
+// octave away from their key. A detected pitch above highestKey gives a key two octaves lower.
 func ResolveNote(f TargetFeatures, requestedNote int) (note int, detuneCents float64) {
 	note = 60
 	if requestedNote >= 0 {
@@ -248,7 +248,9 @@ func ResolveNote(f TargetFeatures, requestedNote int) (note int, detuneCents flo
 		}
 		note = max(0, min(127, int(math.Round(exact))))
 	}
-	if cents := 100 * (exact - float64(note)); f.F0Confidence >= minDetuneConfidence && math.Abs(cents) <= 50 {
+	off := exact - float64(note)
+	off -= 12 * math.Round(off/12)
+	if cents := 100 * off; f.F0Confidence >= minDetuneConfidence && math.Abs(cents) <= 50 {
 		detuneCents = cents
 	}
 	return note, detuneCents

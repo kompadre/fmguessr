@@ -31,10 +31,16 @@ func TestResolveNoteMeasuresDetune(t *testing.T) {
 		if note != 55 || math.Abs(got-base-cents) > 3 {
 			t.Errorf("detuned %+.0f cents: note %d, measured %+.1f", cents, note, got-base)
 		}
+		// Patches often sound an octave away from their key; the detune counts all the same.
+		for _, key := range []int{43, 67} {
+			if note, got := ResolveNote(f, key); note != key || math.Abs(got-base-cents) > 3 {
+				t.Errorf("detuned %+.0f cents, requested %d: note %d, measured %+.1f", cents, key, note, got-base)
+			}
+		}
 	}
 	// A requested note far from the detected pitch wins, and must not be "corrected".
-	if note, cents := ResolveNote(ExtractFeatures(inTune, RenderSampleRate), 67); note != 67 || cents != 0 {
-		t.Errorf("requested 67: got note %d, %+.1f cents", note, cents)
+	if note, cents := ResolveNote(ExtractFeatures(inTune, RenderSampleRate), 61); note != 61 || cents != 0 {
+		t.Errorf("requested 61: got note %d, %+.1f cents", note, cents)
 	}
 }
 
