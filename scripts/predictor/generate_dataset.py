@@ -22,6 +22,7 @@ import struct
 import math
 import numpy as np
 import wave
+from concurrent.futures import ProcessPoolExecutor
 
 # Timbre extraction parameters (must match pkg/match/timbre.go)
 SAMPLE_RATE = 44100
@@ -441,6 +442,12 @@ def extract_probe_features(samples, midi_note, sample_rate=SAMPLE_RATE):
     ], dtype=np.float32)
 
 
+def process_wav(path):
+    """Extract the timbre spectrum (256 bins) and probe features of one rendered WAV."""
+    samples = read_wav_raw(path)
+    return extract_timbre_window(samples), extract_probe_features(samples, extract_midi_from_filename(path))
+
+
 def main():
     parser = argparse.ArgumentParser(description='Generate probe-parameter DX7 training dataset')
     parser.add_argument('--codebook', default='dx7_codebook.bin', help='Path to codebook binary')
@@ -501,18 +508,11 @@ def main():
     wav_files = sorted([f for f in os.listdir(tmpdir) if f.endswith('.wav')])
     print(f"  Processing {len(wav_files)} WAV files...")
 
-    for wav_file in wav_files:
-        wav_path = os.path.join(tmpdir, wav_file)
-        samples = read_wav_raw(wav_path)
-        midi_note = extract_midi_from_filename(wav_file)
-
-        # Extract timbre spectrum (256 bins)
-        timbre = extract_timbre_window(samples)
-        timbre_specs.append(timbre)
-
-        # Extract probe features (8 values)
-        probe = extract_probe_features(samples, midi_note)
-        probe_labels.append(probe)
+    with ProcessPoolExecutor() as pool:
+        paths = [os.path.join(tmpdir, f) for f in wav_files]
+        for timbre, probe in pool.map(process_wav, paths, chunksize=64):
+            timbre_specs.append(timbre)
+            probe_labels.append(probe)
 
     timbre_specs = np.array(timbre_specs, dtype=np.float32)
     probe_labels = np.array(probe_labels, dtype=np.float32)

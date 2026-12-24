@@ -207,10 +207,14 @@ def main():
     parser.add_argument('--epochs', type=int, default=100, help='Training epochs')
     parser.add_argument('--batch-size', type=int, default=32, help='Batch size')
     parser.add_argument('--lr', type=float, default=1e-3, help='Learning rate')
+    parser.add_argument('--dx7-weight', type=float, default=1.0, help='Loss weight of the DX7 parameter head (0 disables it)')
+    parser.add_argument('--seed', type=int, default=1, help='Random seed')
     parser.add_argument('--device', default='auto', help='Device (auto/cpu/cuda)')
     args = parser.parse_args()
 
     use_dx7_head = args.dx7_weight > 0
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
 
     # Load dataset
     print(f"Loading dataset from {args.dataset}...")
