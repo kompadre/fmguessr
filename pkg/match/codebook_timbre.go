@@ -300,6 +300,7 @@ func LoadTimbreCodebook(filePath string) (*TimbreCodebook, error) {
 			return nil, err
 		}
 
+		neutralizeTranspose(voicePatch)
 		cand := DecodeVoicePatch(voicePatch)
 
 		specBuf := make([]byte, TimbreSpecBins*8)
@@ -351,6 +352,7 @@ func IndexSysexBankTimbre(syxPath string, noteNum uint8, dur time.Duration) ([]T
 	// The same ingestion nudge as IndexSysexBank (the fingerprint codebook owns the changed-flag that
 	// cmd/index's suffix fallback reads): identical bytes in both codebooks, identical signatures.
 	for i := 0; i < 32; i++ {
+		neutralizeTranspose(bankData[i*128 : (i+1)*128])
 		NudgeVoiceBytes(bankData[i*128 : (i+1)*128])
 	}
 	names := make([]string, 32)

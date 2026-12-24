@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+const (
+	transposeByte    = 117 // offset in a packed 128-byte voice
+	neutralTranspose = 24  // 0-48; 24 plays the note that is asked for
+)
+
+// neutralizeTranspose makes a packed voice sound at the played note. The matcher compares at the
+// target's own note, so its candidates and exports must not carry a transpose of their own.
+func neutralizeTranspose(voice []byte) {
+	voice[transposeByte] = neutralTranspose
+}
+
 // epiano is the default DX7 voice used as a base for encoding (128 bytes).
 // Modified from the original: L3 raised from 0 to 70 so sustained sounds
 // don't decay to silence, and R3 slowed slightly for a smoother sustain.
@@ -18,7 +29,7 @@ var epiano = []byte{
 	95, 50, 35, 78, 99, 75, 70, 0, 0, 0, 0, 0, 0, 28, 58, 28, 0,
 	96, 25, 25, 67, 99, 75, 70, 0, 0, 0, 0, 0, 0, 8, 99, 2, 0,
 
-	99, 99, 99, 99, 50, 50, 50, 50, 4, 6, 34, 33, 0, 0, 56, 12,
+	99, 99, 99, 99, 50, 50, 50, 50, 4, 6, 34, 33, 0, 0, 56, neutralTranspose,
 	69, 46, 80, 73, 65, 78, 79, 32, 49, 32,
 }
 
@@ -28,6 +39,7 @@ var initVoice = func() []byte {
 	// All operators silent (output level 0), algorithm 5, feedback 0
 	// Name at bytes 118-127: "INIT VOICE" (10 chars)
 	copy(v[118:128], []byte("INIT VOICE "))
+	neutralizeTranspose(v)
 	return v
 }()
 
@@ -751,6 +763,7 @@ func InitVoice() *Candidate {
 	// Algorithm = 31 (Algo 32), Feedback = 0
 	base[110] = 31
 	base[111] = 0x08 // feedback=0, osc_sync=1
+	base[transposeByte] = neutralTranspose
 
 	// Keyboard scaling: flat (no scaling)
 	for i := 102; i < 110; i++ {

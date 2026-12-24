@@ -130,6 +130,13 @@ void SynthUnit::SetController(int controller, int value) {
   controllers_.values_[controller] = value;
 }
 
+// Patch byte 144 shifts the keyboard by -24..+24 semitones; 24 is neutral. Like the DX7,
+// it moves the played key, so keyboard scaling follows it.
+static int TransposedNote(const char *patch, int midinote) {
+  int transpose = min(patch[144] & 0x3f, 48) - 24;
+  return min(127, max(0, midinote + transpose));
+}
+
 int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
   uint8_t cmd = buf[0];
   uint8_t cmd_type = cmd & 0xf0;
@@ -163,7 +170,8 @@ int SynthUnit::ProcessMidiMessage(const uint8_t *buf, int buf_size) {
         active_note_[note_ix].sustained = sustain_;
         active_note_[note_ix].live = true;
         active_note_[note_ix].channel = cmd_ch;
-        active_note_[note_ix].dx7_note->init(unpacked_patch_[cmd_ch], buf[1], buf[2]);
+        active_note_[note_ix].dx7_note->init(unpacked_patch_[cmd_ch],
+            TransposedNote(unpacked_patch_[cmd_ch], buf[1]), buf[2]);
       }
       return 3;
     }

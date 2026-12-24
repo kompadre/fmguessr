@@ -291,6 +291,7 @@ func LoadCodebook(filePath string) (*Codebook, error) {
 			return nil, err
 		}
 
+		neutralizeTranspose(voicePatch)
 		cand := DecodeVoicePatch(voicePatch)
 
 		fpBuf := make([]byte, FingerprintDim*8)
@@ -340,6 +341,7 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 	// because patchSignature() normalizes through the same function.
 	nudged := make([]bool, 32)
 	for i := 0; i < 32; i++ {
+		neutralizeTranspose(bankData[i*128 : (i+1)*128])
 		nudged[i] = NudgeVoiceBytes(bankData[i*128 : (i+1)*128])
 	}
 	names := make([]string, 32)
