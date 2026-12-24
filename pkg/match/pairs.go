@@ -38,7 +38,7 @@ type pairTuning struct {
 type pairFit struct {
 	tuning    *pairTuning
 	gain      []float64 // per frame, relative to a carrier at full level
-	level     []int     // per frame, index into pairModLevels
+	level     []float64 // per frame, modulator output level
 	explained float64
 }
 
@@ -60,15 +60,21 @@ func pairPatch(ops [6]pairOp, feedback uint8) *Candidate {
 	return DecodeVoicePatch(voice)
 }
 
-// searchPairs returns candidates made of one, two and three pairs.
-func searchPairs(ctx context.Context, eval *Evaluator) []*Candidate {
+// pairTarget is the part of the target that pairs are fitted to: up to the key release.
+func pairTarget(eval *Evaluator) [][]float64 {
 	target := eval.sound.spec
 	if eval.Gate > 0 {
 		target = target[:min(len(target), int(eval.Gate.Seconds()*RenderSampleRate)/eval.sound.bands.hop+1)]
 	}
+	return target
+}
+
+// searchPairs returns candidates made of one, two and three pairs, and the pairs behind each.
+func searchPairs(ctx context.Context, eval *Evaluator) ([]*Candidate, [][]pairFit) {
+	target := pairTarget(eval)
 	tunings := renderPairTunings(ctx, eval)
 	if ctx.Err() != nil {
-		return nil
+		return nil, nil
 	}
 
 	// Greedy, but keep several first and second picks alive: the best single pair is often not
@@ -98,9 +104,9 @@ func searchPairs(ctx context.Context, eval *Evaluator) []*Candidate {
 				sets[i][j] = sets[i][j].tuning.fit(rest)
 			}
 		}
-		out[i] = pairsToPatch(sets[i], eval.sound.bands.hop)
+		out[i], _ = pairsToPatch(sets[i], eval.sound.bands.hop)
 	})
-	return out
+	return out, sets
 }
 
 // pairSearchCost is what the library of pairs costs in full-length renders.
@@ -149,9 +155,27 @@ func renderPairTunings(ctx context.Context, eval *Evaluator) []*pairTuning {
 	return tunings
 }
 
+// spectrum returns the pair's spectrum at a modulator level, interpolating between the rendered ones.
+func (t *pairTuning) spectrum(level float64) []float64 {
+	i := 0
+	for i < len(pairModLevels)-1 && float64(pairModLevels[i+1]) <= level {
+		i++
+	}
+	below := float64(pairModLevels[i])
+	if i == len(pairModLevels)-1 || level <= below {
+		return t.spectra[i]
+	}
+	f := (level - below) / (float64(pairModLevels[i+1]) - below)
+	out := make([]float64, len(t.spectra[i]))
+	for b := range out {
+		out[b] = t.spectra[i][b]*(1-f) + t.spectra[i+1][b]*f
+	}
+	return out
+}
+
 // fit lets every frame choose its modulator level and gain.
 func (t *pairTuning) fit(target [][]float64) pairFit {
-	f := pairFit{tuning: t, gain: make([]float64, len(target)), level: make([]int, len(target))}
+	f := pairFit{tuning: t, gain: make([]float64, len(target)), level: make([]float64, len(target))}
 	for i, row := range target {
 		best := 0.0
 		for l, spectrum := range t.spectra {
@@ -164,7 +188,7 @@ func (t *pairTuning) fit(target [][]float64) pairFit {
 			}
 			if dot /= t.norms[l]; dot > best {
 				best = dot
-				f.gain[i], f.level[i] = dot/t.norms[l], l
+				f.gain[i], f.level[i] = dot/t.norms[l], float64(pairModLevels[l])
 			}
 		}
 		f.explained += best * best
@@ -176,7 +200,7 @@ func (f pairFit) subtractFrom(target [][]float64) [][]float64 {
 	out := make([][]float64, len(target))
 	for i, row := range target {
 		out[i] = make([]float64, len(row))
-		for b, v := range f.tuning.spectra[f.level[i]] {
+		for b, v := range f.tuning.spectrum(f.level[i]) {
 			out[i][b] = math.Max(0, row[b]-f.gain[i]*v)
 		}
 	}
@@ -197,7 +221,10 @@ func bestPairs(target [][]float64, tunings []*pairTuning, feedbackUsed bool, n i
 	return fits[:n]
 }
 
-func pairsToPatch(pairs []pairFit, hop int) *Candidate {
+// pairsToPatch also returns the curves the patch really plays: DX7 envelopes cannot follow
+// every curve.
+func pairsToPatch(pairs []pairFit, hop int) (*Candidate, []pairFit) {
+	played := make([]pairFit, len(pairs))
 	loudest := 1e-9
 	for _, p := range pairs {
 		for _, g := range p.gain {
@@ -207,7 +234,7 @@ func pairsToPatch(pairs []pairFit, hop int) *Candidate {
 	var ops [6]pairOp
 	feedback := uint8(0)
 	free := []int{2, 4, 0} // Op6, the feedback operator, goes last
-	for _, p := range pairs {
+	for k, p := range pairs {
 		var at int
 		if p.tuning.feedback > 0 {
 			at, feedback = 0, p.tuning.feedback
@@ -221,23 +248,34 @@ func pairsToPatch(pairs []pairFit, hop int) *Candidate {
 		}
 		for i, g := range p.gain {
 			if g > 0.1*peak {
-				brightest = math.Max(brightest, float64(pairModLevels[p.level[i]]))
+				brightest = math.Max(brightest, p.level[i])
 			}
 		}
+		brightest = math.Round(brightest)
 		n := len(p.gain)
 		gainDB, gainWeight := make([]float64, n), make([]float64, n)
 		modDB, modWeight := make([]float64, n), make([]float64, n)
 		for i, g := range p.gain {
 			gainDB[i] = math.Max(-60, 20*math.Log10(g/peak+1e-9))
 			gainWeight[i] = g/peak + 0.1
-			modDB[i] = math.Max(-60, math.Min(0, float64(pairModLevels[p.level[i]])-brightest)*levelStepDB)
+			modDB[i] = math.Max(-60, math.Min(0, p.level[i]-brightest)*levelStepDB)
 			modWeight[i] = g/peak + 0.01
 		}
-		ops[at] = pairOp{coarse: p.tuning.modulator, level: uint8(brightest), env: fitEnvelope(modDB, modWeight, hop)}
+		modulator := pairOp{coarse: p.tuning.modulator, level: uint8(brightest), env: fitEnvelope(modDB, modWeight, hop)}
 		level := math.Max(0, math.Round(99+20*math.Log10(peak/loudest)/levelStepDB))
-		ops[at+1] = pairOp{coarse: p.tuning.carrier, level: uint8(level), env: fitEnvelope(gainDB, gainWeight, hop)}
+		carrier := pairOp{coarse: p.tuning.carrier, level: uint8(level), env: fitEnvelope(gainDB, gainWeight, hop)}
+		ops[at], ops[at+1] = modulator, carrier
+
+		real := pairFit{tuning: p.tuning, gain: make([]float64, n), level: make([]float64, n)}
+		simulateEnvelope(carrier.env, real.gain, hop)
+		simulateEnvelope(modulator.env, real.level, hop)
+		for i := range real.gain {
+			real.gain[i] = math.Pow(10, (real.gain[i]+(level-99)*levelStepDB)/20)
+			real.level[i] = math.Max(0, brightest+real.level[i]/levelStepDB)
+		}
+		played[k] = real
 	}
-	return pairPatch(ops, feedback)
+	return pairPatch(ops, feedback), played
 }
 
 // fitEnvelope finds the DX7 envelope closest to a curve in dB (0 = peak).

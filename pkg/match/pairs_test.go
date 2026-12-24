@@ -43,7 +43,7 @@ func TestPairSearchRecoversPairs(t *testing.T) {
 	if d := eval.Fitness(ctx, truth); d > 1e-6 {
 		t.Fatalf("the true patch scores %g", d)
 	}
-	cands := searchPairs(ctx, eval)
+	cands, _ := searchPairs(ctx, eval)
 	fits, _ := eval.FitnessBatch(ctx, cands)
 	best := 0
 	for i := range fits {
@@ -56,8 +56,39 @@ func TestPairSearchRecoversPairs(t *testing.T) {
 	if fits[best] > 0.4 || fits[best] > random/2 {
 		t.Errorf("best candidate scores %.3f (random patch %.3f)", fits[best], random)
 	}
-	if again := searchPairs(ctx, eval); !bytes.Equal(again[best].Encode(), cands[best].Encode()) {
+	if again, _ := searchPairs(ctx, eval); !bytes.Equal(again[best].Encode(), cands[best].Encode()) {
 		t.Error("two searches gave different patches")
+	}
+}
+
+func TestCorrectPairsFixesLoudness(t *testing.T) {
+	eval := evaluatorFor(threePairPatch(), 60, 2*time.Second)
+	ctx := context.Background()
+	cands, sets := searchPairs(ctx, eval)
+	fits, _ := eval.FitnessBatch(ctx, cands)
+	best := 0
+	for i := range fits {
+		if fits[i] < fits[best] {
+			best = i
+		}
+	}
+	// Spoil the loudest pair: too quiet, and fading in instead of out.
+	spoiled := append([]pairFit(nil), sets[best]...)
+	gain := append([]float64(nil), spoiled[0].gain...)
+	for i := range gain {
+		gain[i] *= 0.2 + 0.6*float64(i)/float64(len(gain))
+	}
+	spoiled[0].gain = gain
+	c, _ := pairsToPatch(spoiled, eval.sound.bands.hop)
+	before := eval.Fitness(ctx, c)
+
+	got := correctPairs(ctx, eval, [][]pairFit{spoiled})[0]
+	t.Logf("unspoiled %.3f, spoiled %.3f, corrected %.3f", fits[best], before, got.Fitness)
+	if got.Fitness > (before+fits[best])/2 {
+		t.Errorf("correction went from %.3f to %.3f only", before, got.Fitness)
+	}
+	if again := correctPairs(ctx, eval, [][]pairFit{spoiled})[0]; !bytes.Equal(again.Encode(), got.Encode()) {
+		t.Error("two corrections gave different patches")
 	}
 }
 

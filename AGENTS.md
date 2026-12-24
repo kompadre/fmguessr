@@ -71,7 +71,7 @@ type Matcher interface {
 
 **Pipeline steps** (in order, each in its own `matcher_*.go` file):
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
-2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`)
+2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`), then renders the best ones and corrects their loudness curves by the difference (`pairs_correct.go`)
 3. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
 4. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
 5. `BeamSearch` — constructive beam search, populates `State.BeamResult`
