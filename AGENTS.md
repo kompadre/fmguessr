@@ -18,6 +18,7 @@
 - AudioManager is a singleton — `initAudio()` runs once. Never re-call `addModule()` after initial setup.
 - Shutdown is disabled for testing — `shutdownAll()`, `setPianorollStop()`, `extendIdle()` are no-ops.
 - Score candidates only through the shared `Evaluator` (`in.Eval`): `FitnessBatch` for search, `ScoreViews` for final ranking. Pass `ctx` through from the enclosing function; it carries cancellation and the render budget.
+- Codebook, classifier and built-in patches must have neutral transpose (`neutralizeTranspose`): the native engine applies it. After changing the engine, the pitch detector or the fingerprint, run `./index -refresh -tags=false`.
 - Take randomness from `Config.Seed` via `newStreamRNG`/`deriveSeed`, never from the clock, and never let map iteration order affect results. Same seed must give a byte-identical bank.
 
 ## Git & Version Control Rules
@@ -45,7 +46,7 @@ go test -race ./pkg/match/...        # Race detector
 
 ### Matcher Pipeline
 
-`Run()` in `matcher.go` executes a pipeline of `Matcher` steps. Each step receives a `MatcherInput` (target audio, features, config, cohort snapshot, candidate pool, shared state) and returns a `MatcherResult` (partial `ResultsCohort`, `EarlyReturn` flag, `Err`). After each step, `Reconcile()` merges results into the shared cohort. Steps can request early return (e.g., classifier high-confidence, exact codebook match).
+`Run()` in `matcher.go` executes a pipeline of `Matcher` steps. Each step receives a `MatcherInput` (target audio, features, config, cohort snapshot, shared state) and returns a `MatcherResult` (partial `ResultsCohort`, `EarlyReturn` flag, `Err`). After each step, `Reconcile()` merges results into the shared cohort. Steps can request early return (e.g., classifier high-confidence, exact codebook match).
 
 ```go
 type Matcher interface {
@@ -62,13 +63,12 @@ type Matcher interface {
 5. `BeamSearch` — constructive beam search, populates `State.BeamResult`
 6. `CSPOAStep` — progressive operator attachment
 7. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
-8. `GAStep` — 32-island niche GA → global convergence (uses Pool + KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
+8. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
 9. `HillClimbStep` — LiveOptimizer + DiffOptimizer on GA best
 10. `FormantRefineStep` — formant-constrained refinement, re-evaluates Fitness for correct mel distance
 
 **Key types** (`matcher_types.go`):
 - `ResultsCohort` — Best + Timbral[5] + Full[5] + Formant[5] (fixed-size arrays, zero-allocation)
-- `CandidatePool` — fixed 1024-slot pool of `Candidate` values
 - `MatcherState` — shared mutable state between steps (NNCandidates, FormantPeaks, KNNMap, BeamResult, LiveOpt, SeenBefore, BestMatch, etc.)
 - `Reconcile(other ResultsCohort)` — sorted insert with dedup by `Encode()`
 
@@ -76,7 +76,7 @@ type Matcher interface {
 
 - `RawBase [128]byte` — fixed-size DX7 patch template. `NoRawBase` (all zeros) = no template.
 - `Scores [NumScoreTypes]float64` — one per view: `ScoreTimbre` (static spectrum), `ScoreTemporal` (movement over time), `ScoreFormant`. Filled by `Evaluator.ScoreViews`; `math.NaN()` = not scored.
-- `EmptyCandidate` — zero-value sentinel for uninitialized pool/cohort slots.
+- `EmptyCandidate` — zero-value sentinel for uninitialized cohort slots.
 - `nanScores()` — returns a Scores array initialized to NaN.
 - `Fitness = math.MaxFloat64` means unevaluated.
 - `Encode()` overlays tuned params onto `RawBase` (or `epiano` default), preserving LFO/PitchEnv/Scaling.
@@ -105,7 +105,6 @@ type Matcher interface {
 **Distance metrics:**
 - Primary: `MelCosineDistanceCached` — cosine on 128×128 mel spectrogram (16384-dim).
 - Formant: spectral envelope peak matching (greedy nearest-neighbor, freq+amp). Used for candidate generation and post-GA refinement.
-- Trajectory: dormant — infrastructure exists but auto-disables (scale mismatch with mel).
 
 **Formant synthesis:**
 - `ExtractFormants`: cepstral envelope + peak-picking → F1/F2/F3/F4 in Hz.
@@ -124,7 +123,6 @@ type Matcher interface {
 - Mel filterbank: `getMelFilterbank()` via `sync.Once`.
 - Hann windows: `getHannWindow()` via `sync.Map`.
 - Elite signatures: `ResultsCohort.Reconcile` dedup by `Encode()`.
-- Session files: `exports/sessions/<hash>.bin`, atomic write, pruned after 1h.
 
 **Frontend (Vanilla JS, no framework):**
 - `html/app.js`: main orchestrator (~600 lines). Wires file input, menu bar, canvas, toolbar. PlayNote/playPatch with multi-channel support.

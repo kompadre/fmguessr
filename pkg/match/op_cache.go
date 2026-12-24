@@ -187,15 +187,6 @@ func (cache *OperatorCache) GetSeeds(role string, freqCoarse uint8, count int) [
 	return seeds
 }
 
-// GetFeedbackPreset returns the median feedback value from the codebook.
-// Returns 0 if the cache is empty.
-func (cache *OperatorCache) GetFeedbackPreset() uint8 {
-	if cache == nil {
-		return 0
-	}
-	return cache.FeedbackPreset
-}
-
 // BuildOperatorCacheFromWaveformSeeds builds a minimal cache from the 5 built-in
 // waveform base templates when no codebook is available.
 func BuildOperatorCacheFromWaveformSeeds() *OperatorCache {

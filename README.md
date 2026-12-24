@@ -17,7 +17,6 @@ DX7 FM synthesizer patch matcher. Uses genetic algorithms, formant analysis, CNN
 - **DiffOptimizer:** Jacobian steering on temporal timbre features.
 - **Beam Search:** Constructive operator-by-operator patch building.
 - **CSPOA:** Codebook-seeded progressive operator attachment.
-- **Trajectory Distance (dormant):** 1D ResNet encoder for temporal perception. Infrastructure exists but auto-disables due to scale mismatch with mel.
 - **Template Preservation:** LFO, pitch envelopes, and scaling from matched presets preserved.
 
 ## Build
@@ -53,15 +52,8 @@ Flags must come before the WAV path.
 # With NN predictor
 ./match -model model.onnx -v target.wav -syx result.syx
 
-# With trajectory distance (neural encoder)
-./match -encoder encoder.onnx -v target.wav -syx result.syx
-
-# Save/load trajectory session (skip recomputation)
-./match -encoder encoder.onnx -session-out session.bin -v target.wav
-./match -session-in session.bin -v target.wav -syx result.syx
-
-# Classifier-only (fast, no GA)
-./match --classifier patch_classifier.onnx --classifier-only -v target.wav -syx result.syx
+# With the patch classifier (stops early when it is confident)
+./match --classifier patch_classifier.onnx -v target.wav -syx result.syx
 ```
 
 ### Play/Export
@@ -83,7 +75,6 @@ make -f scripts/Makefile PYTHON=/path/to/python3.11 predictor
 
 # Individual pipelines
 make -f scripts/Makefile predictor       # MLP predictor (generate + train + export)
-make -f scripts/Makefile encoder         # Audio encoder (render + train + export)
 make -f scripts/Makefile classifier      # Patch classifier (render + train + export)
 ```
 
@@ -136,8 +127,6 @@ from `assets/clap/` (gitignored with the rest of `assets/`): `preprocessor_confi
 
 ```bash
 ./server -port 8080 -model model.onnx -codebook dx7_codebook.bin
-# With trajectory distance:
-./server -port 8080 -model model.onnx -codebook dx7_codebook.bin -encoder encoder.onnx
 ```
 
 - `POST /api/probe` — Analyze WAV envelope/pitch/formants (truncates to 2s centered on energy peak, ~5s). Returns `read_ms`, `decode_ms`, `probe_ms`, `peak_f0_hz`.
@@ -184,7 +173,6 @@ The matcher produces 5 result categories:
 
 - `Candidate` — DX7 patch with `RawBase [128]byte`, `Scores [NumScoreTypes]float64`, `Fitness`
 - `ResultsCohort` — Best + Timbral[5] + Full[5] + Formant[5] (fixed-size arrays)
-- `CandidatePool` — 1024-slot pre-allocated pool (zero-allocation)
 - `Matcher` interface — `Name() string` + `Run(ctx, MatcherInput) MatcherResult`
 
 ## Audio Tour

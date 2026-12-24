@@ -34,11 +34,9 @@ type ServerConfig struct {
 	ModelPath      string
 	CodebookPath   string
 	ClassifierPath string
-	ClassifierOnly bool
 	BudgetSeconds  float64
 	ExportDir      string
 	ModelData      []byte  // Embedded ONNX model bytes (overrides ModelPath)
-	EncoderPath    string  // Path to 1D ResNet ONNX encoder (optional)
 	OptMargin      float64 // Skip optimization on candidates worse than best * (1 + margin)
 }
 
@@ -82,33 +80,17 @@ type Server struct {
 	jobQueue    chan *Job
 	cfg         ServerConfig
 	exportDir   string
-	sessionsDir string
-	encoder     *match.AudioEncoder // Loaded once at startup, nil if not provided
 }
 
 func NewServer(cfg ServerConfig) *Server {
 	absExport, _ := filepath.Abs(cfg.ExportDir)
 	_ = os.MkdirAll(absExport, 0755)
-	sessionsDir := filepath.Join(absExport, "sessions")
-	_ = os.MkdirAll(sessionsDir, 0755)
 
 	s := &Server{
 		jobs:        make(map[string]*Job),
 		jobQueue:    make(chan *Job, cfg.MaxQueue),
 		cfg:         cfg,
 		exportDir:   absExport,
-		sessionsDir: sessionsDir,
-	}
-
-	// Load encoder model if provided
-	if cfg.EncoderPath != "" {
-		enc, err := match.NewAudioEncoder(cfg.EncoderPath)
-		if err != nil {
-			log.Printf("Warning: encoder model not loaded: %v (trajectory distance disabled)", err)
-		} else {
-			s.encoder = enc
-			log.Printf("Loaded encoder model: %s", cfg.EncoderPath)
-		}
 	}
 
 	// Start single-worker processing goroutine
@@ -202,43 +184,6 @@ func (s *Server) processJob(job *Job) {
 	features, midiNote := match.ApplyFeatureOverrides(features, job.overrides)
 	noteFreq := 440.0 * math.Pow(2, float64(midiNote-69)/12.0)
 
-	// Trajectory distance: compute or load from shared session cache
-	var trajectorySpec *match.TrajectorySpec
-	var lfoSpectrum []float64
-	var phaseBounds match.PhaseBounds
-	if s.encoder != nil {
-		audioHash := match.AudioHash(targetSamples)
-		sessionPath := filepath.Join(s.sessionsDir, fmt.Sprintf("%x.bin", audioHash))
-
-		// Try to load existing session
-		if session, err := match.LoadSession(sessionPath); err == nil && session.AudioHash == audioHash {
-			trajectorySpec = session.Trajectory
-			lfoSpectrum = session.LFOSpectrum
-			phaseBounds = session.PhaseBounds
-			if job.overrides.Note != "" {
-				log.Printf("Job %s: loaded cached trajectory session", job.ID)
-			}
-		} else {
-			// Compute trajectory
-			traj := match.ExtractTrajectory(s.encoder, targetNorm)
-			if traj != nil {
-				phaseBounds = match.DetectPhaseBounds(targetSamples, job.sampleRate)
-				lfoSpectrum = match.ComputeLFOSpectrum(traj)
-				trajectorySpec = traj
-
-				// Save to shared sessions directory (atomic write)
-				if err := match.SaveSession(sessionPath, &match.SessionData{
-					AudioHash:   audioHash,
-					Trajectory:  traj,
-					PhaseBounds: phaseBounds,
-					LFOSpectrum: lfoSpectrum,
-				}); err != nil {
-					log.Printf("Job %s: warning: could not save session: %v", job.ID, err)
-				}
-			}
-		}
-	}
-
 	// Configure GA
 	gaCfg := match.DefaultGAConfig()
 	gaCfg.Generations = s.cfg.Generations
@@ -264,17 +209,9 @@ func (s *Server) processJob(job *Job) {
 		ModelPath:            s.cfg.ModelPath,
 		ModelData:            s.cfg.ModelData,
 		ClassifierPath:       s.cfg.ClassifierPath,
-		ClassifierOnly:       s.cfg.ClassifierOnly,
 		Verbose:              true,
 		GA:                   gaCfg,
 		Ctx:                  ctx,
-		Encoder:              s.encoder,
-		TargetTrajectory:     trajectorySpec,
-		TargetLFOSpectrum:    lfoSpectrum,
-		PhaseBounds:          phaseBounds,
-		TrajectoryAlphaStart: 0.1,
-		TrajectoryAlphaEnd:   0.8,
-		TrajectoryConfig:     match.DefaultTrajectoryConfig(),
 		OptMargin:            s.cfg.OptMargin,
 		ProgressCallback: func(pct int, phase string) {
 			s.mu.Lock()
@@ -453,17 +390,6 @@ func (s *Server) cleanupLoop() {
 			}
 		}
 		s.mu.Unlock()
-
-		// Prune stale session files (>1 hour old)
-		if s.sessionsDir != "" {
-			sessionFiles, _ := filepath.Glob(filepath.Join(s.sessionsDir, "*.bin"))
-			for _, f := range sessionFiles {
-				info, err := os.Stat(f)
-				if err == nil && now.Sub(info.ModTime()) > 1*time.Hour {
-					os.Remove(f)
-				}
-			}
-		}
 
 		// Prune stale play/morph/export directories (>1 hour old)
 		entries, _ := os.ReadDir(s.exportDir)
@@ -1180,10 +1106,8 @@ func main() {
 	modelPath := flag.String("model", "", "path to ONNX model file (default: embedded)")
 	codebookPath := flag.String("codebook", "dx7_codebook.bin", "path to pre-indexed dx7_codebook.bin")
 	classifierPath := flag.String("classifier", "", "path to patch classifier ONNX model (optional)")
-	classifierOnly := flag.Bool("classifier-only", false, "use classifier predictions only, skip GA")
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
 	exportDir := flag.String("exports", "./exports", "path to export directory for static files")
-	encoderPath := flag.String("encoder", "", "path to 1D ResNet ONNX encoder model for trajectory distance (optional)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
 
 	flag.Parse()
@@ -1228,11 +1152,9 @@ func main() {
 		ModelPath:      *modelPath,
 		CodebookPath:   *codebookPath,
 		ClassifierPath: *classifierPath,
-		ClassifierOnly: *classifierOnly,
 		BudgetSeconds:  *budgetSeconds,
 		ExportDir:      *exportDir,
 		ModelData:      modelData,
-		EncoderPath:    *encoderPath,
 		OptMargin:      *optMargin,
 	}
 

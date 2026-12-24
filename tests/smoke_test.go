@@ -120,54 +120,6 @@ func TestSmokeMatchWithTimbreTarget(t *testing.T) {
 		result.BestDist, specDist, result.Best.Algorithm+1, targetPatch.Algorithm+1)
 }
 
-// TestSmokeEliteCohort verifies EliteCohort deduplication with cached signatures.
-func TestSmokeEliteCohort(t *testing.T) {
-	cohort := match.NewEliteCohort(3, match.ScoreTimbre)
-
-	c1 := match.SineBase()
-	c1.Ops[5].OutputLevel = 99
-	c2 := match.SineBase()
-	c2.Ops[5].OutputLevel = 80
-	c3 := match.SineBase()
-	c3.Ops[5].OutputLevel = 60
-
-	// Insert three distinct candidates
-	if !cohort.TryInsert(c1, 0.1) {
-		t.Error("First insert should succeed")
-	}
-	if !cohort.TryInsert(c2, 0.2) {
-		t.Error("Second insert should succeed")
-	}
-	if !cohort.TryInsert(c3, 0.3) {
-		t.Error("Third insert should succeed")
-	}
-
-	// Duplicate should be rejected
-	if cohort.TryInsert(c1, 0.05) {
-		t.Error("Duplicate insert should be rejected")
-	}
-
-	if cohort.Len() != 3 {
-		t.Errorf("Expected 3 entries, got %d", cohort.Len())
-	}
-
-	// Insert a better candidate — should evict worst
-	c4 := match.SineBase()
-	c4.Ops[5].OutputLevel = 50
-	if !cohort.TryInsert(c4, 0.01) {
-		t.Error("Better candidate should be inserted")
-	}
-
-	if cohort.Len() != 3 {
-		t.Errorf("Expected 3 entries after eviction, got %d", cohort.Len())
-	}
-
-	cands := cohort.Candidates()
-	if cands[0].Ops[5].OutputLevel != 50 {
-		t.Error("Best candidate should be c4 (OutputLevel=50)")
-	}
-}
-
 // TestSmokeBatchEvaluation verifies evaluateBatchParallel works via Run()
 // and produces consistent results for identical inputs.
 func TestSmokeBatchEvaluation(t *testing.T) {

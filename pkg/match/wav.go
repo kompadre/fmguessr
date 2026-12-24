@@ -150,24 +150,6 @@ func TrimOrPad(samples []float64, targetLen int) []float64 {
 	return out
 }
 
-// NormalizePeak scales samples so the peak absolute value is 1.0.
-func NormalizePeak(samples []float64) []float64 {
-	peak := 0.0
-	for _, s := range samples {
-		if v := math.Abs(s); v > peak {
-			peak = v
-		}
-	}
-	if peak < 1e-10 {
-		return samples
-	}
-	out := make([]float64, len(samples))
-	for i, s := range samples {
-		out[i] = s / peak
-	}
-	return out
-}
-
 // CalcRMS computes the un-normalized root mean square energy of a signal.
 func CalcRMS(samples []float64) float64 {
 	if len(samples) == 0 {

@@ -14,15 +14,6 @@ type CSPOAConfig struct {
 	BeamWidth  int // Top-K candidates returned (default 3)
 }
 
-// DefaultCSPOAConfig returns sensible defaults.
-func DefaultCSPOAConfig() CSPOAConfig {
-	return CSPOAConfig{
-		Enabled:    false,
-		MaxRenders: 5000,
-		BeamWidth:  3,
-	}
-}
-
 // turnKind distinguishes mode transitions from knob adjustments.
 type turnKind int
 

@@ -82,11 +82,6 @@ func clampRoundU8(v float64, min, max uint8) uint8 {
 	return uint8(r)
 }
 
-// binarySearchLerp finds the alpha where spectral distance is closest to targetDist.
-func binarySearchLerp(source, target *Candidate, targetAudio []float64, targetDist float64, note uint8, dur time.Duration) (float64, *Candidate) {
-	return binarySearchLerpEx(source, target, targetAudio, targetDist, 0.0, 1.0, note, dur)
-}
-
 // binarySearchLerpEx is like binarySearchLerp but with custom alpha bounds.
 func binarySearchLerpEx(source, target *Candidate, targetAudio []float64, targetDist float64, lo, hi float64, note uint8, dur time.Duration) (float64, *Candidate) {
 	bestAlpha := (lo + hi) / 2.0
@@ -359,9 +354,4 @@ func LoadSyxPatch(path string) (*Candidate, error) {
 // DecodeBase64 decodes a base64-encoded string to bytes.
 func DecodeBase64(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(s)
-}
-
-// EncodeBase64 encodes bytes to a base64 string.
-func EncodeBase64(data []byte) string {
-	return base64.StdEncoding.EncodeToString(data)
 }

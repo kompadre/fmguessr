@@ -10,18 +10,11 @@ import (
 func finalize(
 	ctx context.Context,
 	cohort *ResultsCohort,
-	pool *CandidatePool,
 	state *MatcherState,
 	eval *Evaluator,
 	cfg Config,
 ) Result {
 	best := cohort.Best
-	if best == EmptyCandidate || best.Fitness >= math.MaxFloat64 {
-		poolBest := pool.Best()
-		if poolBest != EmptyCandidate {
-			best = poolBest
-		}
-	}
 	if best == EmptyCandidate || best.Fitness >= math.MaxFloat64 {
 		best = *DecodeVoicePatch(epiano)
 		best.Fitness = eval.Fitness(ctx, &best)
@@ -58,12 +51,6 @@ func finalize(
 	for _, nc := range state.NNCandidates {
 		c := *nc
 		addUnique(&c)
-	}
-	for i := 0; i < pool.N; i++ {
-		c := pool.Slots[i]
-		if c != EmptyCandidate {
-			addUnique(&c)
-		}
 	}
 
 	// Sort by Fitness (mel distance) so top-32 is ordered by quality

@@ -355,13 +355,6 @@ func fftMag(samples []float64) []float64 {
 	return mag
 }
 
-// TimbreSpecToFloat64 converts a TimbreSpecBins array to a float64 slice for KNN.
-func TimbreSpecToFloat64(spec [TimbreSpecBins]float64) []float64 {
-	out := make([]float64, TimbreSpecBins)
-	copy(out, spec[:])
-	return out
-}
-
 const (
 	TemporalNumSlices     = 4   // Attack, Decay, Sustain, Release phase slices
 	TemporalSliceBins     = 128 // Bins per slice

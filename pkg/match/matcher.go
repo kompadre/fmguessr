@@ -29,7 +29,6 @@ type Config struct {
 
 	// Patch Classifier: standalone NN that classifies patches from codebook
 	ClassifierPath  string // Path to patch classifier ONNX model (optional)
-	ClassifierOnly  bool   // Skip GA, return only classifier predictions
 
 	// Seed drives every random choice in the search. Same seed, target and config = same patch.
 	Seed int64
@@ -41,16 +40,6 @@ type Config struct {
 	// Ctx for cancellation/budget. If nil, a default context is used.
 	// Cancel or set deadline to stop matching early.
 	Ctx context.Context
-
-	// Trajectory Distance (optional, requires encoder model).
-	// TODO: decouple from Config — pass encoder/trajectory as parameters to Run().
-	Encoder           *AudioEncoder     // Pre-loaded encoder instance (shared across calls)
-	TargetTrajectory  *TrajectorySpec   // Pre-computed target trajectory
-	TargetLFOSpectrum []float64         // Pre-computed target LFO spectrum
-	PhaseBounds       PhaseBounds       // Pre-computed phase boundaries
-	TrajectoryAlphaStart float64        // Trajectory blend weight at gen 0 (default 0.1)
-	TrajectoryAlphaEnd   float64        // Trajectory blend weight at final gen (default 0.8)
-	TrajectoryConfig     TrajectoryConfig // Phased weights, LFO params
 
 	// Optimization budget: skip expensive optimization on candidates
 	// whose distance exceeds bestKnown * (1 + OptMargin).
@@ -187,7 +176,6 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	timbreCB := cbs.timbre
 
 	cohort := ResultsCohort{}
-	pool := CandidatePool{}
 	state := MatcherState{}
 
 	type stepDef struct {
@@ -216,7 +204,6 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 			Config:    cfg,
 			Eval:      eval,
 			Cohort:    &cohort,
-			Pool:      &pool,
 			Codebook:  cb,
 			TimbreCB:  timbreCB,
 			State:     &state,
@@ -241,7 +228,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		}
 	}
 
-	result := finalize(ctx, &cohort, &pool, &state, eval, cfg)
+	result := finalize(ctx, &cohort, &state, eval, cfg)
 	result.Renders = int(meter.used.Load())
 	return result
 }

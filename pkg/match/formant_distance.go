@@ -65,44 +65,6 @@ func FormantDistance(targetPeaks, candPeaks []FormantPeak) float64 {
 	return totalDist / n
 }
 
-// SpectralEnvelopeDistance computes cosine distance between two spectral envelopes.
-// Envelopes are log-magnitude arrays from ExtractSpectralEnvelope.
-func SpectralEnvelopeDistance(targetEnv, candEnv []float64) float64 {
-	if len(targetEnv) == 0 || len(candEnv) == 0 {
-		return 1.0
-	}
-
-	// Use shorter length
-	n := len(targetEnv)
-	if len(candEnv) < n {
-		n = len(candEnv)
-	}
-
-	dot, normA, normB := 0.0, 0.0, 0.0
-	for i := 0; i < n; i++ {
-		dot += targetEnv[i] * candEnv[i]
-		normA += targetEnv[i] * targetEnv[i]
-		normB += candEnv[i] * candEnv[i]
-	}
-
-	denom := math.Sqrt(normA) * math.Sqrt(normB)
-	if denom < 1e-10 {
-		if normA < 1e-10 && normB < 1e-10 {
-			return 0.0
-		}
-		return 1.0
-	}
-
-	cosSim := dot / denom
-	if cosSim > 1.0 {
-		cosSim = 1.0
-	}
-	if cosSim < -1.0 {
-		cosSim = -1.0
-	}
-	return 1.0 - cosSim
-}
-
 // GenerateFormantCandidates generates DX7 candidates whose FM sidebands
 // best match the target's formant structure.
 //

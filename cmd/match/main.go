@@ -28,14 +28,10 @@ func main() {
 	cspoa := flag.Bool("cspoa", false, "enable CSPOA progressive attachment (explorative)")
 	cspoaBudget := flag.Int("cspoa-budget", 5000, "CSPOA render budget")
 	classifier := flag.String("classifier", "", "path to patch classifier ONNX model (optional)")
-	classifierOnly := flag.Bool("classifier-only", false, "skip GA, return best classifier predictions only")
 	maxRenders := flag.Int("max-renders", 0, "stop matching after N renders, repeatable unlike -budget-seconds (0=unlimited)")
 	seed := flag.Int64("seed", 1, "random seed; same seed and settings give the same patch")
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
-	encoderPath := flag.String("encoder", "", "path to 1D ResNet ONNX encoder model for trajectory distance (optional)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
-	sessionOut := flag.String("session-out", "", "save trajectory session to file (optional, for debugging/reuse)")
-	sessionIn := flag.String("session-in", "", "load trajectory session from file (skip recomputation)")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [flags] <target.wav>\n\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "Find DX7 FM parameters that produce a sound similar to the target WAV.\n\n")
@@ -132,56 +128,6 @@ func main() {
 	target = match.NormalizeRMS(target)
 	fmt.Printf("  Comparison length: %d samples (%.2fs)\n", len(target), duration.Seconds())
 
-	// Set up trajectory distance if encoder or session file provided
-	var trajectorySpec *match.TrajectorySpec
-	var lfoSpectrum []float64
-	var phaseBounds match.PhaseBounds
-	var encoder *match.AudioEncoder
-
-	if *sessionIn != "" {
-		// Load pre-computed trajectory from session file
-		session, err := match.LoadSession(*sessionIn)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not load session file: %v\n", err)
-		} else {
-			trajectorySpec = session.Trajectory
-			lfoSpectrum = session.LFOSpectrum
-			phaseBounds = session.PhaseBounds
-			fmt.Printf("  Loaded trajectory session: %d timesteps, %d-dim embeddings\n",
-				trajectorySpec.TimeSteps, trajectorySpec.EmbDim)
-		}
-	} else if *encoderPath != "" {
-		// Compute trajectory from encoder model
-		var err error
-		encoder, err = match.NewAudioEncoder(*encoderPath)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not load encoder model: %v\n", err)
-		} else {
-			defer encoder.Close()
-			trajectorySpec = match.ExtractTrajectory(encoder, target)
-			phaseBounds = match.DetectPhaseBounds(target, sampleRate)
-			if trajectorySpec != nil {
-				lfoSpectrum = match.ComputeLFOSpectrum(trajectorySpec)
-				fmt.Printf("  Trajectory: %d timesteps, %d-dim embeddings, phase=[%d,%d]\n",
-					trajectorySpec.TimeSteps, trajectorySpec.EmbDim, phaseBounds.AttackEnd, phaseBounds.SustainEnd)
-			}
-		}
-	}
-
-	// Save session file if requested
-	if *sessionOut != "" && trajectorySpec != nil {
-		if err := match.SaveSession(*sessionOut, &match.SessionData{
-			AudioHash:   match.AudioHash(target),
-			Trajectory:  trajectorySpec,
-			PhaseBounds: phaseBounds,
-			LFOSpectrum: lfoSpectrum,
-		}); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: could not save session file: %v\n", err)
-		} else {
-			fmt.Printf("  Saved trajectory session to: %s\n", *sessionOut)
-		}
-	}
-
 	// Configure GA
 	gaCfg := match.DefaultGAConfig()
 	gaCfg.Generations = *generations
@@ -227,17 +173,9 @@ func main() {
 			MaxRenders: *cspoaBudget,
 		},
 		ClassifierPath:       *classifier,
-		ClassifierOnly:       *classifierOnly,
 		Ctx:                  ctx,
 		Seed:                 *seed,
 		MaxRenders:           *maxRenders,
-		Encoder:              encoder,
-		TargetTrajectory:     trajectorySpec,
-		TargetLFOSpectrum:    lfoSpectrum,
-		PhaseBounds:          phaseBounds,
-		TrajectoryAlphaStart: 0.1,
-		TrajectoryAlphaEnd:   0.8,
-		TrajectoryConfig:     match.DefaultTrajectoryConfig(),
 		OptMargin:            *optMargin,
 	}
 
@@ -321,7 +259,6 @@ func isBoolFlag(arg string) bool {
 		"auto-index":      true,
 		"beam":            true,
 		"cspoa":           true,
-		"classifier-only": true,
 	}
 	return boolFlags[name]
 }

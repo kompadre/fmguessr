@@ -73,28 +73,6 @@ func (opt *DiffOptimizer) BestDist() float64 {
 	return opt.bestDist
 }
 
-func (opt *DiffOptimizer) BestPatch() *Candidate {
-	return opt.bestPatch
-}
-
-// BestSpec returns the cached TemporalTimbreSpec of the best candidate's final render.
-// Returns a zero spec if no render has been cached yet.
-func (opt *DiffOptimizer) BestSpec() TemporalTimbreSpec {
-	return opt.bestSpec
-}
-
-// BestPCM returns the cached rendered PCM of the best candidate.
-// Returns nil if no render has been cached yet.
-func (opt *DiffOptimizer) BestPCM() []float64 {
-	return opt.bestSpecPCM
-}
-
-// SetSkipTopology controls whether RunAlternating skips the 32-algorithm topology sweep.
-// Use this when the algorithm is already fixed (e.g., during temporal expansion from timbral templates).
-func (opt *DiffOptimizer) SetSkipTopology(skip bool) {
-	opt.skipTopology = skip
-}
-
 // cacheBestSpec renders the current bestPatch and caches its TemporalTimbreSpec + PCM.
 // Called after optimization phases to avoid re-rendering later.
 func (opt *DiffOptimizer) cacheBestSpec() {

@@ -488,14 +488,6 @@ func findModTarget(bc *beamCandidate, newOpIdx int, algo uint8) int {
 	return -1
 }
 
-// getRoleForOp returns the role of an operator in a beam candidate's configuration.
-func getRoleForOp(bc *beamCandidate, opIdx int) string {
-	if r, ok := bc.roles[opIdx]; ok {
-		return r
-	}
-	return ""
-}
-
 func copyRoles(src map[int]string) map[int]string {
 	dst := make(map[int]string, len(src))
 	for k, v := range src {

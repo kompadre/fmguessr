@@ -2,7 +2,6 @@
 #
 # Usage:
 #   make predictor       — Full MLP predictor pipeline (generate + train + export)
-#   make encoder         — Full audio encoder pipeline (render + train + export)
 #   make classifier      — Full patch classifier pipeline (render + train + export)
 #   make all             — Train all models
 #
@@ -12,7 +11,6 @@
 
 .PHONY: all clean-all \
 	predictor predictor-dataset predictor-train predictor-export \
-	encoder encoder-render encoder-train encoder-export \
 	classifier classifier-render classifier-train
 
 CODEBOOK ?= dx7_codebook.bin
@@ -39,28 +37,6 @@ predictor-train:
 predictor-export:
 	@echo "=== Exporting predictor to ONNX ==="
 	$(PYTHON) scripts/predictor/reexport.py
-
-# ──────────────────────────────────────────────
-# Audio Encoder (1D ResNet, trajectory distance)
-# ──────────────────────────────────────────────
-
-encoder: encoder-render encoder-train encoder-export
-
-encoder-render:
-	@echo "=== Rendering encoder WAVs ==="
-	$(PYTHON) scripts/encoder/generate_encoder_dataset.py \
-		--codebook $(CODEBOOK) \
-		--outdir scripts/encoder/encoder_wavs
-
-encoder-train:
-	@echo "=== Training audio encoder ==="
-	$(PYTHON) scripts/encoder/train_audio_encoder.py \
-		--datadir scripts/encoder/encoder_wavs \
-		--output scripts/encoder/encoder.onnx \
-		--epochs 100
-
-encoder-export:
-	@echo "(Encoder exports to ONNX during training)"
 
 # ──────────────────────────────────────────────
 # Patch Classifier (CNN, mel spectrogram)
@@ -90,15 +66,12 @@ predictor-test:
 predictor-check:
 	$(PYTHON) scripts/predictor/quickcheck.py
 
-all: predictor encoder classifier
+all: predictor classifier
 
 clean-predictor:
 	rm -rf scripts/predictor/renders scripts/predictor/dataset.npz scripts/predictor/model_best.pth scripts/predictor/model.onnx scripts/predictor/model_best.onnx
 
-clean-encoder:
-	rm -rf scripts/encoder/renders scripts/encoder/encoder_wavs scripts/encoder/encoder.onnx
-
 clean-classifier:
 	rm -rf scripts/classifier/dataset_cls.bin scripts/classifier/patch_classifier.onnx
 
-clean-all: clean-predictor clean-encoder clean-classifier
+clean-all: clean-predictor clean-classifier

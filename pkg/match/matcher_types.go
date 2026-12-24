@@ -7,7 +7,6 @@ import (
 
 const (
 	MaxCohortLen = 5
-	MaxPoolSize  = 1024
 )
 
 type ResultsCohort struct {
@@ -18,36 +17,6 @@ type ResultsCohort struct {
 	TimbralN int
 	FullN    int
 	FormantN int
-}
-
-type CandidatePool struct {
-	Slots [MaxPoolSize]Candidate
-	N     int
-}
-
-func (p *CandidatePool) Assign(c Candidate) int {
-	if p.N >= MaxPoolSize {
-		return -1
-	}
-	idx := p.N
-	p.Slots[idx] = c
-	p.N++
-	return idx
-}
-
-func (p *CandidatePool) Best() Candidate {
-	var best Candidate
-	best.Fitness = math.MaxFloat64
-	for i := 0; i < p.N; i++ {
-		c := p.Slots[i]
-		if c != EmptyCandidate && c.Fitness < best.Fitness {
-			best = c
-		}
-	}
-	if best.Fitness == math.MaxFloat64 {
-		return EmptyCandidate
-	}
-	return best
 }
 
 // CodebookMatchDetails provides metadata for the top codebook match.
@@ -76,7 +45,6 @@ type MatcherInput struct {
 	Config    Config
 	Eval      *Evaluator
 	Cohort    *ResultsCohort
-	Pool      *CandidatePool
 	Codebook  *Codebook
 	TimbreCB  *TimbreCodebook
 	State     *MatcherState

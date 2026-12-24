@@ -165,11 +165,6 @@ func RandomCandidate(rng *rand.Rand) *Candidate {
 	return c
 }
 
-// Copy returns a deep copy.
-func Copy(c *Candidate) *Candidate {
-	return c.Copy()
-}
-
 func (c *Candidate) Copy() *Candidate {
 	d := &Candidate{
 		Algorithm:   c.Algorithm,
@@ -468,10 +463,6 @@ func Crossover(a, b *Candidate, rng *rand.Rand) *Candidate {
 	return child
 }
 
-func randInt8(rng *rand.Rand, n int) int8 {
-	return int8(rng.Intn(n) - n/2)
-}
-
 func clampU8(val uint8, delta int8, minVal, maxVal uint8) uint8 {
 	v := int(val) + int(delta)
 	if v < int(minVal) {
@@ -599,28 +590,6 @@ func DeduplicateVoiceNames(names []string) []string {
 		}
 	}
 	return result
-}
-
-// MorphName generates a morph patch name from two parent names.
-// Uses first letters of each parent separated by underscore (e.g. "S_P").
-// Falls back to numbered names if initials collide.
-func MorphName(nameA, nameB string) string {
-	extractUpTo5 := func(name string) string {
-		var letters []rune
-		for _, r := range name {
-			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-				letters = append(letters, r)
-				if len(letters) >= 5 {
-					break
-				}
-			}
-		}
-		if len(letters) == 0 {
-			return "?"
-		}
-		return string(letters)
-	}
-	return extractUpTo5(nameA) + "_" + extractUpTo5(nameB)
 }
 
 // Pure Waveform Shape Base Templates
