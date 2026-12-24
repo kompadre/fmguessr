@@ -96,10 +96,7 @@ func TestStep1CodebookEarlyReturn(t *testing.T) {
 	cand := match.RandomCandidate(rng)
 	knownAudio := match.RenderCandidate(cand, 60, 1*time.Second)
 
-	err := match.IndexCandidateToCodebook(cand, "EARLY_RETURN_PATCH", 60, 1*time.Second, 1*time.Second, cbPath)
-	if err != nil {
-		t.Fatalf("Failed to index candidate: %v", err)
-	}
+	saveTestCodebook(t, cbPath, cand, "EARLY_RETURN_PATCH")
 
 	features := match.ExtractFeatures(knownAudio, 44100)
 	var midiNote int

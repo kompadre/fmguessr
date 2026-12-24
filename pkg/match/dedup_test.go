@@ -4,7 +4,6 @@ import (
 	"math/rand"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/kompadre/fmguessr/pkg/match"
 )
@@ -38,17 +37,8 @@ func TestDeduplication(t *testing.T) {
 	tempDir := t.TempDir()
 	cbPath := filepath.Join(tempDir, "dedup_codebook.bin")
 
-	// Index candA under name "Job_1"
-	err := match.IndexCandidateToCodebook(candA, "Job_1", 60, 1*time.Second, 1*time.Second, cbPath)
-	if err != nil {
-		t.Fatalf("Failed to index Job_1: %v", err)
-	}
-
-	// Index identical candA under name "Job_2"
-	err = match.IndexCandidateToCodebook(candA, "Job_2", 60, 1*time.Second, 1*time.Second, cbPath)
-	if err != nil {
-		t.Fatalf("Failed to index Job_2: %v", err)
-	}
+	// The same patch under two names
+	saveTestCodebook(t, cbPath, candA, "Job_1", "Job_2")
 
 	cb, err := match.LoadCodebook(cbPath)
 	if err != nil {

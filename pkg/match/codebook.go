@@ -213,7 +213,7 @@ func (cb *Codebook) Save(filePath string) error {
 		// Candidate 128-byte raw voice patch
 		voicePatch := entry.Candidate.Encode()
 		// Storage boundary (nudge.go): this file may be a re-save of entries LOADED from a legacy
-		// codebook (cmd/index and IndexCandidateToCodebook both load then save), which were indexed
+		// codebook (cmd/index loads then saves), which were indexed
 		// before the nudge existed and are byte-for-byte third-party copies. Normalize on the way
 		// out so every write obeys "distinct before storing". Operates on this scratch slice only —
 		// the in-memory Candidate is untouched, idempotent for already-nudged voices (so a saved
@@ -490,64 +490,4 @@ func mathFloat64bits(f float64) uint64 {
 
 func mathFloat64frombits(b uint64) float64 {
 	return *(*float64)(unsafe.Pointer(&b))
-}
-
-// IndexCandidateToCodebook renders candidate audio using gateDur key hold duration,
-// extracts fingerprint & timbre window, and appends candidate to codebook files.
-func IndexCandidateToCodebook(c *Candidate, name string, noteNum uint8, gateDur, duration time.Duration, codebookPath string) error {
-	if codebookPath == "" {
-		codebookPath = "dx7_codebook.bin"
-	}
-	if name == "" {
-		name = "MATCH_GEN"
-	}
-	if gateDur <= 0 {
-		gateDur = duration
-	}
-
-	// 1. Render candidate audio with key hold gate duration
-	candAudio := RenderCandidateWithGate(c, noteNum, gateDur, duration)
-
-	// 2. Index into standard fingerprint codebook
-	fp := ComputeFingerprint(candAudio, RenderSampleRate)
-	cbEntry := CodebookEntry{
-		Name:        name,
-		Candidate:   c.Copy(),
-		Fingerprint: fp,
-	}
-
-	cb, err := LoadCodebook(codebookPath)
-	if err != nil || cb == nil {
-		cb = &Codebook{}
-	}
-	cb.AddEntriesDeduplicated([]CodebookEntry{cbEntry})
-	if err := cb.Save(codebookPath); err != nil {
-		return fmt.Errorf("save codebook: %w", err)
-	}
-
-	// 3. Index into timbre codebook
-	timbrePath := codebookPath
-	if len(codebookPath) > 4 && codebookPath[len(codebookPath)-4:] == ".bin" {
-		timbrePath = codebookPath[:len(codebookPath)-4] + "_timbre.bin"
-	} else {
-		timbrePath = codebookPath + "_timbre.bin"
-	}
-
-	timbreSpec := ExtractTimbreWindow(candAudio, RenderSampleRate)
-	tEntry := TimbreCodebookEntry{
-		Name:       name,
-		Candidate:  c.Copy(),
-		TimbreSpec: timbreSpec,
-	}
-
-	tcb, err := LoadTimbreCodebook(timbrePath)
-	if err != nil || tcb == nil {
-		tcb = &TimbreCodebook{}
-	}
-	tcb.AddEntriesDeduplicated([]TimbreCodebookEntry{tEntry})
-	if err := tcb.Save(timbrePath); err != nil {
-		return fmt.Errorf("save timbre codebook: %w", err)
-	}
-
-	return nil
 }

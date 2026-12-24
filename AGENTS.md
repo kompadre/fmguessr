@@ -89,7 +89,7 @@ type Matcher interface {
 - Render duration capped at 3.0s. Target WAV truncated on load.
 - REST API: single-worker queue, 5 jobs max, 800KB upload limit.
 - Probe endpoint: truncates WAV to 2s window centered on energy peak, extracts F0 from peak frame via `DetectPitchFrame`. No codebook matching (handled by CodebookSearch step). Returns timing fields (`read_ms`, `decode_ms`, `probe_ms`) and `peak_f0_hz`.
-- Match results are NOT auto-indexed into the codebook (prevents poisoning with synthetic patches).
+- NEVER write match results into the codebook, not even behind a flag: it holds vetted patches only. `cmd/index` is the only writer. `TestMatchingNeverChangesCodebook` guards this.
 
 **MSFA DX7 synth architecture (multitimbral):**
 - 16 MIDI channels, 32 patch slots, 16 polyphonic voices, 16 LFOs.

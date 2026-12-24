@@ -224,7 +224,6 @@ func (s *Server) processJob(job *Job) {
 	// Run matching engine
 	result := match.Run(targetNorm, features, matchCfg)
 
-	// Auto-index best match into codebook by default
 	gateDur := time.Duration(features.GateMs * float64(time.Millisecond))
 
 	// Export .syx bulk dump containing top 32 matches

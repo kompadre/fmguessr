@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/kompadre/fmguessr/pkg/match"
@@ -21,7 +20,6 @@ func main() {
 	modelPath := flag.String("model", "", "path to ONNX model for NN prediction (optional)")
 	generations := flag.Int("generations", 200, "GA generations")
 	population := flag.Int("population", 128, "GA population size (32-256)")
-	autoIndex := flag.Bool("auto-index", false, "automatically index best result into codebook")
 	beam := flag.Bool("beam", false, "enable constructive beam search (experimental)")
 	beamWidth := flag.Int("beam-width", 4, "beam search width (K best candidates per step)")
 	beamRenders := flag.Int("beam-renders", 20000, "beam search render budget")
@@ -229,23 +227,6 @@ func main() {
 		fmt.Printf("Wrote %s (DX7 bulk dump, %d voices from best to %dth best)\n",
 			*syxOut, nVoices, nVoices)
 	}
-
-	// Auto-index best result into codebook by default
-	if *autoIndex && result.Best != nil {
-		patchName := filepath.Base(wavPath)
-		if ext := filepath.Ext(patchName); ext != "" {
-			patchName = patchName[:len(patchName)-len(ext)]
-		}
-		if len(patchName) > 16 {
-			patchName = patchName[:16]
-		}
-		gateDur := time.Duration(features.GateMs * float64(time.Millisecond))
-		if err := match.IndexCandidateToCodebook(result.Best, patchName, uint8(*note), gateDur, *duration, *codebookPath); err != nil {
-			fmt.Printf("Warning: failed to auto-index match into codebook: %v\n", err)
-		} else {
-			fmt.Printf("Auto-indexed best match '%s' into codebook %s\n", patchName, *codebookPath)
-		}
-	}
 }
 
 // isBoolFlag returns true if the flag is a boolean (no value) flag.
@@ -256,7 +237,6 @@ func isBoolFlag(arg string) bool {
 	}
 	boolFlags := map[string]bool{
 		"v":               true,
-		"auto-index":      true,
 		"beam":            true,
 		"cspoa":           true,
 	}

@@ -277,7 +277,7 @@ func TestApplyTagSuffixNoRawBase(t *testing.T) {
 	}
 }
 
-// TestSaveNudgesLegacyBytes: cmd/index and IndexCandidateToCodebook both load an existing codebook
+// TestSaveNudgesLegacyBytes: cmd/index loads an existing codebook
 // and re-save it — a legacy v1 file holds byte-for-byte third-party copies, so the write boundary
 // itself must normalize ("distinct before storing"). Proven on a hand-written legacy v1 file.
 func TestSaveNudgesLegacyBytes(t *testing.T) {
