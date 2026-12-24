@@ -73,6 +73,20 @@ func ComputeMelSpectrogram(samples []float64, sampleRate int) [melSpecSize][melS
 	win := getHannWindow(melSpecNFFT)
 	spec := make([]float64, melSpecSize*nFrames)
 
+	// Each filter covers only a few bins; find its non-zero range once.
+	var binLo, binHi [melSpecSize]int
+	for m := range filterbank {
+		lo, hi := 0, len(filterbank[m])
+		for lo < hi && filterbank[m][lo] == 0 {
+			lo++
+		}
+		for hi > lo && filterbank[m][hi-1] == 0 {
+			hi--
+		}
+		binLo[m], binHi[m] = lo, hi
+	}
+	mags := make([]float64, melSpecNFFT/2+1)
+
 	for i := 0; i < nFrames; i++ {
 		start := i * melSpecNHop
 		end := start + melSpecNFFT
@@ -88,14 +102,15 @@ func ComputeMelSpectrogram(samples []float64, sampleRate int) [melSpecSize][melS
 		}
 
 		spectrum := fft.FFTReal(frame)
-		halfWindow := melSpecNFFT/2 + 1
+		for j := range mags {
+			mags[j] = cmplx.Abs(spectrum[j])
+		}
 
 		// Compute mel energies
 		for m := 0; m < melSpecSize; m++ {
 			energy := 0.0
-			for j := 0; j < halfWindow && j < len(spectrum); j++ {
-				mag := cmplx.Abs(spectrum[j])
-				energy += filterbank[m][j] * mag
+			for j := binLo[m]; j < binHi[m]; j++ {
+				energy += filterbank[m][j] * mags[j]
 			}
 			// Log scale
 			spec[i*melSpecSize+m] = math.Log(energy + 1e-5)

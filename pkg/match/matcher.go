@@ -278,6 +278,10 @@ func evaluateBatchParallel(ctx context.Context, candidates []*Candidate, target 
 		return results, features
 	}
 
+	if targetMel == nil {
+		targetMel = ComputeTargetMel(target, RenderSampleRate)
+	}
+
 	numWorkers := runtime.GOMAXPROCS(0)
 	if numWorkers < 1 {
 		numWorkers = 1
@@ -304,12 +308,7 @@ func evaluateBatchParallel(ctx context.Context, candidates []*Candidate, target 
 				candAudio := RenderCandidate(candidates[idx], note, dur)
 				trimmed := TrimOrPad(candAudio, len(target))
 				rawCandRMS, candidate := CalcRMSAndNormalize(0.1, trimmed)
-				var dist float64
-				if targetMel != nil {
-					dist = MelCosineDistanceCached(targetMel, candidate, RenderSampleRate)
-				} else {
-					dist = MelCosineDistance(target, candidate, RenderSampleRate)
-				}
+				dist := MelCosineDistanceCached(targetMel, candidate, RenderSampleRate)
 				if rawTargetRMS > 1e-4 {
 					dist += CalcDBPenalty(rawCandRMS, rawTargetRMS)
 				}
