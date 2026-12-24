@@ -11,6 +11,7 @@ type Config struct {
 	RenderDur    time.Duration
 	MIDINote     uint8
 	NoteFreq     float64 // User-specified note frequency (0 = use detected F0)
+	DetuneCents  float64 // Tuning of the target relative to MIDINote; corrected before matching
 	CodebookPath string  // Path to pre-indexed dx7_codebook.bin (optional)
 	ModelPath    string  // Path to ONNX model for NN prediction (optional)
 	ModelData    []byte  // Optional: raw ONNX model bytes (overrides ModelPath)
@@ -162,6 +163,10 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 
 	if cfg.Verbose {
 		printFeatures(features)
+	}
+
+	if cfg.DetuneCents != 0 {
+		target = Retune(target, -cfg.DetuneCents)
 	}
 
 	targetRMS := features.TargetRMS

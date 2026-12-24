@@ -13,6 +13,8 @@ type TargetFeatures struct {
 	// Pitch
 	F0                 float64 // Fundamental frequency in Hz
 	F0Confidence       float64 // 0.0-1.0
+	PitchCandidates    []PitchCandidate // Plausible fundamentals, most likely first
+	DetuneCents        float64 // Target tuning relative to the rendered MIDI note
 	PitchJumpSemitones float64 // Semitone pitch jump detected during attack (e.g. +4 for chiptune arpeggio)
 
 	// Envelope
@@ -88,7 +90,10 @@ func ExtractFeatures(samples []float64, sampleRate int) TargetFeatures {
 	f.TargetRMS = CalcRMS(samples)
 
 	// Pitch detection & jump trajectory
-	f.F0, f.F0Confidence = detectPitch(samples, sampleRate)
+	f.PitchCandidates = DetectPitchCandidates(samples, sampleRate)
+	if len(f.PitchCandidates) > 0 {
+		f.F0, f.F0Confidence = f.PitchCandidates[0].Freq, f.PitchCandidates[0].Confidence
+	}
 	f.PitchJumpSemitones = detectPitchJump(samples, sampleRate)
 
 	// Envelope extraction
@@ -237,212 +242,13 @@ func HeuristicCandidateWithAlgo(features TargetFeatures, noteFreq float64, algo 
 
 // --- Pitch Detection (Autocorrelation) ---
 
-// DetectPitchFrame estimates the fundamental frequency of a single frame
-// using autocorrelation (FFT-based). Returns F0 in Hz and confidence [0,1].
-func DetectPitchFrame(frame []float64, sampleRate int) (float64, float64) {
-	if len(frame) < 1024 {
-		return 0, 0
-	}
-	frameSize := len(frame)
-	buf := make([]float64, frameSize)
-	mean := 0.0
-	for _, s := range frame {
-		mean += s
-	}
-	mean /= float64(frameSize)
-	for i, s := range frame {
-		buf[i] = s - mean
-	}
-
-	win := getHannWindow(frameSize)
-	for i := range buf {
-		buf[i] *= win[i]
-	}
-
-	fftIn := make([]complex128, frameSize)
-	for i := range buf {
-		fftIn[i] = complex(buf[i], 0)
-	}
-	spectrum := fft.FFT(fftIn)
-	power := make([]complex128, len(spectrum))
-	for i, v := range spectrum {
-		power[i] = v * cmplx.Conj(v)
-	}
-	acorr := fft.IFFT(power)
-	acorrReal := make([]float64, len(acorr))
-	for i, v := range acorr {
-		acorrReal[i] = real(v)
-	}
-
-	minLag := sampleRate / 2000
-	maxLag := sampleRate / 50
-	if minLag < 2 {
-		minLag = 2
-	}
-	if maxLag > len(acorrReal)/2 {
-		maxLag = len(acorrReal) / 2
-	}
-
-	type peak struct {
-		lag int
-		val float64
-	}
-	var peaks []peak
-	absMax := 0.0
-	for lag := minLag; lag < maxLag; lag++ {
-		if acorrReal[lag] > acorrReal[lag-1] && acorrReal[lag] > acorrReal[lag+1] {
-			peaks = append(peaks, peak{lag, acorrReal[lag]})
-			if acorrReal[lag] > absMax {
-				absMax = acorrReal[lag]
-			}
-		}
-	}
-
-	if absMax < 1e-10 {
-		return 0, 0
-	}
-
-	bestLag := 0
-	threshold := absMax * 0.70
-	// Iterate from longest lag to shortest (fundamental first, highest harmonics last).
-	// For periodic signals like foghorns, the fundamental at the longest lag is the true F0.
-	for i := len(peaks) - 1; i >= 0; i-- {
-		if peaks[i].val >= threshold {
-			bestLag = peaks[i].lag
-			break
-		}
-	}
-
-	if bestLag == 0 {
-		return 0, 0
-	}
-
-	// Octave correction: when detected frequency is very low (< 80 Hz),
-	// it's likely a sub-harmonic. Check if a higher harmonic (shorter lag)
-	// at 1/2, 1/3, 1/4 of the lag is also a strong peak.
-	f0 := float64(sampleRate) / float64(bestLag)
-	if f0 < 80.0 {
-		for _, div := range []int{2, 3, 4} {
-			candidateLag := bestLag / div
-			if candidateLag >= minLag && acorrReal[candidateLag] >= threshold {
-				bestLag = candidateLag
-			}
-		}
-	}
-
-	conf := acorrReal[bestLag] / acorrReal[0]
-	f0 = float64(sampleRate) / float64(bestLag)
-	return f0, math.Min(conf, 1.0)
-}
-
+// detectPitch returns the most likely fundamental and its confidence.
 func detectPitch(samples []float64, sampleRate int) (float64, float64) {
-	if len(samples) < 2048 {
+	cands := DetectPitchCandidates(samples, sampleRate)
+	if len(cands) == 0 {
 		return 0, 0
 	}
-
-	frameSize := 2048
-	hopSize := 1024
-
-	type detection struct {
-		f0   float64
-		conf float64
-		rms  float64
-	}
-
-	var all []detection
-
-	for start := 0; start+frameSize <= len(samples); start += hopSize {
-		frame := samples[start : start+frameSize]
-
-		// Compute frame RMS for energy weighting
-		var sumSq float64
-		for _, s := range frame {
-			sumSq += s * s
-		}
-		rms := math.Sqrt(sumSq / float64(frameSize))
-
-		f0, conf := DetectPitchFrame(frame, sampleRate)
-		if f0 > 20 && conf > 0.2 {
-			all = append(all, detection{f0, conf, rms})
-		}
-	}
-
-	if len(all) == 0 {
-		return 0, 0
-	}
-
-	// Normalize energies so attack transients don't dominate
-	maxRMS := 0.0
-	for _, d := range all {
-		if d.rms > maxRMS {
-			maxRMS = d.rms
-		}
-	}
-
-	// Group detections by frequency (±10% tolerance)
-	type freqGroup struct {
-		freq     float64
-		count    int
-		bestConf float64
-		totalW   float64 // weighted sum for weighted mean
-	}
-
-	var groups []freqGroup
-	for _, d := range all {
-		// Energy weight: quiet frames get downweighted (prevents attack skew)
-		energyW := 0.3 + 0.7*(d.rms/maxRMS) // range [0.3, 1.0]
-		score := d.conf * energyW
-
-		found := false
-		for g := range groups {
-			if math.Abs(d.f0-groups[g].freq)/groups[g].freq < 0.10 {
-				groups[g].count++
-				groups[g].totalW += score
-				if d.conf > groups[g].bestConf {
-					groups[g].bestConf = d.conf
-				}
-				// Update running weighted-mean frequency
-				groups[g].freq = (groups[g].freq*float64(groups[g].count-1) + d.f0) / float64(groups[g].count)
-				found = true
-				break
-			}
-		}
-		if !found {
-			groups = append(groups, freqGroup{freq: d.f0, count: 1, bestConf: d.conf, totalW: score})
-		}
-	}
-
-	// Sort groups by weighted score (count × total confidence × energy weight)
-	bestGroup := &groups[0]
-	for g := range groups {
-		if groups[g].totalW > bestGroup.totalW {
-			bestGroup = &groups[g]
-		}
-	}
-
-	// Sub-harmonic correction: if the winning frequency is very low,
-	// check if a harmonic at 2× or 3× also has a strong group
-	if bestGroup.freq < 80.0 {
-		bestIdx := -1
-		for i := range groups {
-			if &groups[i] == bestGroup {
-				bestIdx = i
-				break
-			}
-		}
-		for _, mult := range []int{2, 3} {
-			for g := range groups {
-				if g != bestIdx && math.Abs(groups[g].freq-bestGroup.freq*float64(mult))/bestGroup.freq < 0.15 {
-					// Higher harmonic exists with reasonable support
-					if groups[g].totalW > bestGroup.totalW*0.6 {
-						bestGroup = &groups[g]
-					}
-				}
-			}
-		}
-	}
-
-	return bestGroup.freq, math.Min(bestGroup.bestConf, 1.0)
+	return cands[0].Freq, cands[0].Confidence
 }
 
 func detectPitchJump(samples []float64, sampleRate int) float64 {

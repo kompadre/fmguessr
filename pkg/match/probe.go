@@ -34,6 +34,8 @@ type ProbeResult struct {
 	F0Hz               float64 `json:"f0_hz"`
 	F0Confidence       float64 `json:"f0_confidence"`
 	MIDINote           int     `json:"midi_note"`
+	DetuneCents        float64 `json:"detune_cents"`
+	PitchCandidates    []PitchCandidate `json:"pitch_candidates,omitempty"`
 	RootNote           string  `json:"root_note"`
 	Brightness         float64 `json:"brightness"`
 	Harmonicity        float64 `json:"harmonicity"`
@@ -120,20 +122,12 @@ func ParseNoteStringOrNumber(raw string) (uint8, float64, error) {
 
 // ApplyFeatureOverrides applies non-nil user feature overrides onto TargetFeatures.
 func ApplyFeatureOverrides(f TargetFeatures, overrides FeatureOverrides) (TargetFeatures, int) {
-	midiNote := 60
-	if f.F0 > 20 && f.F0Confidence > 0.3 {
-		midiNote = 69 + int(math.Round(12.0*math.Log2(f.F0/440.0)))
-		if midiNote < 0 {
-			midiNote = 0
-		}
-		if midiNote > 127 {
-			midiNote = 127
-		}
-	}
+	midiNote, detune := ResolveNote(f, -1)
+	f.DetuneCents = detune
 
 	if overrides.Note != "" {
 		if noteNum, freq, err := ParseNoteStringOrNumber(overrides.Note); err == nil {
-			midiNote = int(noteNum)
+			midiNote, f.DetuneCents = ResolveNote(f, int(noteNum))
 			f.F0 = freq
 			f.F0Confidence = 1.0
 		}
@@ -188,6 +182,8 @@ func ProbeAudio(samples []float64, sampleRate int, overrides FeatureOverrides) P
 		F0Hz:               features.F0,
 		F0Confidence:       features.F0Confidence,
 		MIDINote:           midiNote,
+		DetuneCents:        features.DetuneCents,
+		PitchCandidates:    features.PitchCandidates,
 		RootNote:           MidiNoteName(midiNote),
 		Brightness:         features.BrightnessScore,
 		Harmonicity:        features.Harmonicity,

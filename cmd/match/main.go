@@ -105,24 +105,20 @@ func main() {
 	target = match.NormalizeRMS(target)
 
 	// Automatically detect root note from target pitch if requested
+	detune := 0.0
 	if *note == -1 {
-		midiNote := 60
-		if features.F0 > 20 && features.F0Confidence > 0.3 {
-			midiNote = 69 + int(math.Round(12.0*math.Log2(features.F0/440.0)))
-			if midiNote < 0 {
-				midiNote = 0
-			}
-			if midiNote > 127 {
-				midiNote = 127
-			}
-			fmt.Printf("  Auto-detected root note: %s (MIDI %d) from F0 %.1f Hz\n",
-				match.MidiNoteName(midiNote), midiNote, features.F0)
+		midiNote, cents := match.ResolveNote(features, -1)
+		detune = cents
+		if features.F0Confidence > 0 {
+			fmt.Printf("  Auto-detected root note: %s (MIDI %d) %+.0f cents from F0 %.1f Hz, confidence %.2f\n",
+				match.MidiNoteName(midiNote), midiNote, detune, features.F0, features.F0Confidence)
 		} else {
-			fmt.Printf("  Could not reliably detect root note. Defaulting to C4 (MIDI 60)\n")
+			fmt.Printf("  Could not detect a root note. Defaulting to C4 (MIDI 60)\n")
 		}
 		*note = midiNote
 	} else {
-		fmt.Printf("  Using user-specified root note: %s (MIDI %d)\n", match.MidiNoteName(*note), *note)
+		_, detune = match.ResolveNote(features, *note)
+		fmt.Printf("  Using user-specified root note: %s (MIDI %d), target detuned %+.0f cents\n", match.MidiNoteName(*note), *note, detune)
 	}
 
 	// Pad/trim target to exact render duration and normalize comparison window
@@ -213,6 +209,7 @@ func main() {
 		RenderDur:      *duration,
 		MIDINote:       uint8(*note),
 		NoteFreq:       noteFreq,
+		DetuneCents:    detune,
 		CodebookPath:   *codebookPath,
 		ModelPath:      *modelPath,
 		Verbose:        *verbose,

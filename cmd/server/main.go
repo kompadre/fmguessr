@@ -259,6 +259,7 @@ func (s *Server) processJob(job *Job) {
 		RenderDur:            2 * time.Second,
 		MIDINote:             uint8(midiNote),
 		NoteFreq:             noteFreq,
+		DetuneCents:          features.DetuneCents,
 		CodebookPath:         s.cfg.CodebookPath,
 		ModelPath:            s.cfg.ModelPath,
 		ModelData:            s.cfg.ModelData,
