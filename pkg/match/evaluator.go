@@ -16,6 +16,7 @@ type Evaluator struct {
 	TargetRMS float64   // Target level before normalization (<= 1e-4 disables the loudness penalty)
 	Note      uint8
 	Dur       time.Duration
+	Gate      time.Duration // Key release time for targets that end early (0 = held for Dur)
 
 	mel *PrecomputedTargetMel
 
@@ -36,10 +37,32 @@ func NewEvaluator(target []float64, targetRMS float64, note uint8, dur time.Dura
 	}
 }
 
+// Render plays the candidate the way the target was played: same note, same key release.
+// The caller accounts for the render.
+func (e *Evaluator) Render(c *Candidate) []float64 {
+	if e.Gate > 0 {
+		return RenderCandidateWithGate(c, e.Note, e.Gate, e.Dur)
+	}
+	return RenderCandidate(c, e.Note, e.Dur)
+}
+
+// held returns how long the key is down.
+func (e *Evaluator) held() time.Duration {
+	if e.Gate > 0 {
+		return e.Gate
+	}
+	return e.Dur
+}
+
 // render returns the candidate's audio cut to the target length and RMS-normalized,
 // plus its level before normalization. The caller accounts for the render.
 func (e *Evaluator) render(c *Candidate) (norm []float64, rawRMS float64) {
-	rawRMS, norm = CalcRMSAndNormalize(0.1, TrimOrPad(RenderCandidate(c, e.Note, e.Dur), len(e.Target)))
+	pcm := TrimOrPad(e.Render(c), len(e.Target))
+	rawRMS, norm = CalcRMSAndNormalize(0.1, pcm)
+	if e.Gate > 0 {
+		// The target's level was measured while it sounded, so leave out the silence after it.
+		rawRMS = CalcRMS(pcm[:min(len(pcm), int(e.Gate.Seconds()*RenderSampleRate))])
+	}
 	return norm, rawRMS
 }
 

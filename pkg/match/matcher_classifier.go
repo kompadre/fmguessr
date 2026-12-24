@@ -51,7 +51,7 @@ func (s *ClassifierStep) Run(ctx context.Context, in MatcherInput) MatcherResult
 		}
 		neutralizeTranspose(cand.RawBase[:])
 		countRenders(ctx, 1)
-		candAudio := RenderCandidate(cand, cfg.MIDINote, cfg.RenderDur)
+		candAudio := in.Eval.Render(cand)
 		candTrimmed := TrimOrPad(candAudio, len(target))
 		candNormed := NormalizeRMS(candTrimmed)
 		candParams := candidateToParams53(cand)

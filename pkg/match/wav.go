@@ -139,6 +139,38 @@ func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
 	return samples
 }
 
+// noteEnd finds where a target that is followed by silence stops sounding, and whether it was cut
+// off at full level rather than fading out. It returns len(samples) if it sounds until the end.
+func noteEnd(samples []float64, sampleRate int) (end int, cutOff bool) {
+	const (
+		audible  = 0.01 // -40 dB below the loudest frame
+		cutLevel = 0.1  // still this loud when it stops: cut off
+	)
+	frame := sampleRate / 100 // 10 ms
+	var levels []float64
+	loudest := 0.0
+	for i := 0; i+frame <= len(samples); i += frame {
+		level := CalcRMS(samples[i : i+frame])
+		levels = append(levels, level)
+		loudest = math.Max(loudest, level)
+	}
+	last := len(levels) - 1
+	for last >= 0 && levels[last] <= audible*loudest {
+		last--
+	}
+	// Under 50 ms of trailing silence is not worth a special case.
+	if last < 0 || len(levels)-1-last < 5 {
+		return len(samples), false
+	}
+	end = (last + 1) * frame
+	// The last frame may be only partly filled, so look at the few before it too. A cut-off sound
+	// shorter than 100 ms has too little left to compare and is treated as a short note.
+	for i := max(0, last-2); i <= last; i++ {
+		cutOff = cutOff || levels[i] > cutLevel*loudest
+	}
+	return end, cutOff && end >= sampleRate/10
+}
+
 // TrimOrPad trims or zero-pads samples to exactly targetLen.
 func TrimOrPad(samples []float64, targetLen int) []float64 {
 	out := make([]float64, targetLen)

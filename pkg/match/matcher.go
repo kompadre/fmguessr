@@ -162,7 +162,22 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	if targetRMS <= 0 {
 		targetRMS = CalcRMS(target)
 	}
+	gate := time.Duration(0)
+	if end, cutOff := noteEnd(target, RenderSampleRate); end < len(target) {
+		held := time.Duration(end) * time.Second / RenderSampleRate
+		if cutOff {
+			// Nobody knows how it would have gone on: compare only what was recorded.
+			target = NormalizeRMS(target[:end])
+			cfg.RenderDur = held
+		} else {
+			gate = held
+		}
+		if cfg.Verbose {
+			fmt.Printf("Target ends after %.2fs (cut off: %v)\n", held.Seconds(), cutOff)
+		}
+	}
 	eval := NewEvaluator(target, targetRMS, cfg.MIDINote, cfg.RenderDur)
+	eval.Gate = gate
 
 	ctx := cfg.Ctx
 	if ctx == nil {

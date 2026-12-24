@@ -77,7 +77,7 @@ func (opt *DiffOptimizer) BestDist() float64 {
 // Called after optimization phases to avoid re-rendering later.
 func (opt *DiffOptimizer) cacheBestSpec() {
 	countRenders(opt.ctx, 1)
-	pcm := RenderCandidate(opt.bestPatch, opt.eval.Note, opt.eval.Dur)
+	pcm := opt.eval.Render(opt.bestPatch)
 	norm := NormalizeRMS(pcm)
 	opt.bestSpecPCM = pcm
 	opt.bestSpec = ExtractTemporalTimbreSpec(norm, opt.sampleRate)
@@ -212,7 +212,7 @@ phaseLoop:
 		improved := false
 
 		countRenders(opt.ctx, 1)
-		currPcm := RenderCandidate(opt.currentPatch, opt.eval.Note, opt.eval.Dur)
+		currPcm := opt.eval.Render(opt.currentPatch)
 		currNorm := NormalizeRMS(currPcm)
 		currSpecVec := ExtractTemporalTimbreSpec(currNorm, opt.sampleRate).ToExtendedVector()
 
@@ -441,7 +441,7 @@ func (opt *DiffOptimizer) buildJacobian(base *Candidate, knobs []KnobDef, currNo
 	countRenders(opt.ctx, numKnobs)
 	// Render micro-shifted candidates individually for Jacobian computation
 	for i := 0; i < numKnobs; i++ {
-		pcm := RenderCandidate(cands[i], opt.eval.Note, opt.eval.Dur)
+		pcm := opt.eval.Render(cands[i])
 		normPcm := NormalizeRMS(pcm)
 		specVec := ExtractTemporalTimbreSpec(normPcm, opt.sampleRate).ToExtendedVector()
 
