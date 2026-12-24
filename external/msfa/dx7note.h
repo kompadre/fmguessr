@@ -59,6 +59,8 @@ class Dx7Note {
   int algorithm_;
   int pitchmoddepth_;
   int pitchmodsens_;
+  int ampmoddepth_;
+  uint32_t ampmodsens_[6];
 };
 
 #endif  // SYNTH_DX7NOTE_H_

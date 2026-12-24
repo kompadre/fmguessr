@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -133,6 +134,18 @@ func (cb *Codebook) SearchKNN(targetFp Fingerprint, k int) []*Candidate {
 	}
 
 	return cands
+}
+
+// Refreshed re-renders every stored patch and recomputes its fingerprint, for when the engine or
+// the analysis changed. Names and tags are kept; patches that have become identical are merged.
+func (cb *Codebook) Refreshed(noteNum uint8, dur time.Duration) *Codebook {
+	entries := slices.Clone(cb.Entries)
+	parallelFor(len(entries), func(i int) {
+		entries[i].Fingerprint = ComputeFingerprint(RenderCandidate(entries[i].Candidate, noteNum, dur), RenderSampleRate)
+	})
+	fresh := &Codebook{}
+	fresh.AddEntriesDeduplicated(entries)
+	return fresh
 }
 
 // SearchKNNWithDistances finds the k closest entries by cosine distance and returns both candidates and distances.

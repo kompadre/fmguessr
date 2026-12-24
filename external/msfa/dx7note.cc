@@ -127,6 +127,17 @@ static const uint8_t pitchmodsenstab[] = {
   0, 10, 20, 33, 55, 92, 153, 255
 };
 
+// Amplitude modulation, following Dexed's curve (Apache 2.0, Copyright Pascal Gauthier).
+static const uint32_t ampmodsenstab[] = {
+  0, 4342338, 7171437, 16777216
+};
+
+// Attenuates an envelope level (Q24 log2) by amod (Q24, 1.0 = deepest).
+static int32_t ModulateLevel(int32_t level, uint32_t amod) {
+  double cut = (exp(amod / 262144.0 * 0.07 + 12.2) - exp(12.2)) / (1 << 24);
+  return cut >= 1.0 ? 0 : (int32_t)(level * (1.0 - cut));
+}
+
 void Dx7Note::init(const char patch[156], int midinote, int velocity) {
   int rates[4];
   int levels[4];
@@ -156,6 +167,7 @@ void Dx7Note::init(const char patch[156], int midinote, int velocity) {
     int rate_scaling = ScaleRate(midinote, patch[off + 13]);
     env_[op].init(rates, levels, outlevel, rate_scaling);
 
+    ampmodsens_[op] = ampmodsenstab[patch[off + 14] & 3];
     int mode = patch[off + 17];
     int coarse = patch[off + 18];
     int fine = patch[off + 19];
@@ -178,6 +190,7 @@ void Dx7Note::init(const char patch[156], int midinote, int velocity) {
   fb_shift_ = feedback != 0 ? 8 - feedback : 16;
   pitchmoddepth_ = (patch[139] * 165) >> 6;
   pitchmodsens_ = pitchmodsenstab[patch[143] & 7];
+  ampmoddepth_ = (patch[140] * 165) >> 6;
 }
 
 void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay,
@@ -188,6 +201,10 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay,
   int32_t senslfo = pitchmodsens_ * (lfo_val - (1 << 23));
   pitchmod += (((int64_t)pmd) * (int64_t)senslfo) >> 39;
 
+  // The LFO only ever turns operators down: full level at its top, deepest cut at its bottom.
+  uint32_t amod = ((int64_t)ampmoddepth_ * lfo_delay) >> 8;  // Q24
+  amod = ((int64_t)amod * ((1 << 24) - lfo_val)) >> 24;
+
   // hardcodes a pitchbend range of 3 semitones, TODO make configurable
   int pitchbend = ctrls->values_[kControllerPitch];
   int32_t pb = (pitchbend - 0x2000) << 9;
@@ -197,6 +214,9 @@ void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay,
   for (int op = 0; op < 6; op++) {
     params_[op].gain[0] = params_[op].gain[1];
     int32_t level = env_[op].getsample();
+    if (amod != 0 && ampmodsens_[op] != 0) {
+      level = ModulateLevel(level, ((uint64_t)amod * ampmodsens_[op]) >> 24);
+    }
     int32_t gain = Exp2::lookup(level - (14 * (1 << 24)));
     //int32_t gain = pow(2, 10 + level * (1.0 / (1 << 24)));
     params_[op].freq = Freqlut::lookup(basepitch_[op] + pitchmod);

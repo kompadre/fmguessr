@@ -29,6 +29,7 @@ func main() {
 	tagVotes := flag.Int("tag-votes", match.TagVotesDefault, "renders (of 3) a tag must win to be kept")
 	tagWorkers := flag.Int("tag-workers", 4, "parallel CLAP sessions (each loads the model once)")
 	tagsVerbose := flag.Bool("tags-verbose", false, "print a per-patch tagging line")
+	refresh := flag.Bool("refresh", false, "recompute both codebooks from the stored patches after an engine or analysis change (no .syx files needed)")
 	syncTags := flag.Bool("sync-tags", false, "backfill tags for codebook entries that have none (no .syx files needed)")
 
 	flag.Usage = func() {
@@ -44,7 +45,7 @@ func main() {
 	}
 	flag.Parse()
 
-	if flag.NArg() < 1 && !*syncTimbre && !*syncTags {
+	if flag.NArg() < 1 && !*syncTimbre && !*syncTags && !*refresh {
 		flag.Usage()
 		os.Exit(1)
 	}
@@ -71,7 +72,7 @@ func main() {
 		}
 	}
 
-	if len(syxFiles) == 0 && !*syncTimbre && !*syncTags {
+	if len(syxFiles) == 0 && !*syncTimbre && !*syncTags && !*refresh {
 		fmt.Fprintf(os.Stderr, "No .syx files found.\n")
 		os.Exit(1)
 	}
@@ -99,6 +100,18 @@ func main() {
 			timbreCodebook = loadedT
 			fmt.Printf("Loaded existing timbre codebook %s (%d existing patches)\n", timbrePath, len(timbreCodebook.Entries))
 		}
+	}
+
+	if *refresh {
+		if len(codebook.Entries) == 0 {
+			fmt.Fprintf(os.Stderr, "Nothing to refresh: %s has no patches.\n", *outPath)
+			os.Exit(1)
+		}
+		before := len(codebook.Entries)
+		codebook = codebook.Refreshed(uint8(*noteNum), *renderDur)
+		timbreCodebook = &match.TimbreCodebook{}
+		timbreCodebook.BackfillFromCodebook(codebook, uint8(*noteNum), *renderDur)
+		fmt.Printf("Refreshed %d patches (%d duplicates merged)\n", len(codebook.Entries), before-len(codebook.Entries))
 	}
 
 	// --- instrument tags: three pitches per patch through CLAP, majority vote (pkg/match/clap.go) ---

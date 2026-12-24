@@ -9,6 +9,7 @@ const (
 	formantLifterCoeffs = 18   // cepstral lifter cutoff
 	formantFFTSize      = 2048 // FFT size for formant extraction (21.5 Hz resolution at 44.1kHz)
 	formantMaxPeaks     = 6    // maximum formants to extract
+	formantMinSpacingHz = 40   // closer peaks are ripples on the same resonance
 )
 
 // FormantPeak represents a spectral resonance (formant or FM sideband peak).
@@ -53,7 +54,8 @@ func ExtractSpectralEnvelope(samples []float64, sampleRate int) []float64 {
 		}
 	}
 
-	// Smooth: moving average (bandwidth ~430 Hz at 43 Hz/bin resolution)
+	// Smooth: moving average, ~7 Hz wide for a 2s region. Deliberately narrow: the peaks are compared
+	// with predicted FM sidebands, and wider smoothing recognised patches less well.
 	smoothRadius := 10
 	smoothed := make([]float64, halfBins)
 	for i := 0; i < halfBins; i++ {
@@ -136,17 +138,26 @@ func findEnvelopePeaks(mag []float64, sampleRate, fftSize, maxPeaks int) []Forma
 		}
 	}
 
-	// Sort by amplitude descending
-	for i := 0; i < len(rawPeaks); i++ {
-		for j := i + 1; j < len(rawPeaks); j++ {
-			if rawPeaks[j].amp > rawPeaks[i].amp {
-				rawPeaks[i], rawPeaks[j] = rawPeaks[j], rawPeaks[i]
+	// Keep the strongest peaks, counting each resonance once
+	sort.SliceStable(rawPeaks, func(i, j int) bool { return rawPeaks[i].amp > rawPeaks[j].amp })
+	minSpacing := formantMinSpacingHz * float64(fftSize) / float64(sampleRate)
+	kept := rawPeaks[:0]
+	for _, p := range rawPeaks {
+		if len(kept) == maxPeaks {
+			break
+		}
+		distinct := true
+		for _, k := range kept {
+			if math.Abs(float64(p.bin-k.bin)) < minSpacing {
+				distinct = false
+				break
 			}
 		}
+		if distinct {
+			kept = append(kept, p)
+		}
 	}
-	if len(rawPeaks) > maxPeaks {
-		rawPeaks = rawPeaks[:maxPeaks]
-	}
+	rawPeaks = kept
 
 	// Normalize amplitude
 	maxAmp := 0.0

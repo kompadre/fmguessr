@@ -246,25 +246,26 @@ func (tc *TimbreCodebook) BackfillFromCodebook(cb *Codebook, noteNum uint8, dur 
 	}
 
 	// Render each DXCB entry missing from DXCT
-	added := 0
+	var missing []CodebookEntry
 	for _, entry := range cb.Entries {
-		sig := patchSignature(entry)
-		if existing[sig] {
-			continue
+		if sig := patchSignature(entry); !existing[sig] {
+			existing[sig] = true
+			missing = append(missing, entry)
 		}
-
+	}
+	added := make([]TimbreCodebookEntry, len(missing))
+	parallelFor(len(missing), func(i int) {
+		entry := missing[i]
 		audio := RenderCandidate(entry.Candidate, noteNum, dur)
-		timbreSpec := ExtractTimbreWindow(audio, RenderSampleRate)
-		tc.Entries = append(tc.Entries, TimbreCodebookEntry{
+		added[i] = TimbreCodebookEntry{
 			Name:          entry.Name,
 			Candidate:     entry.Candidate.Copy(),
-			TimbreSpec:    timbreSpec,
+			TimbreSpec:    ExtractTimbreWindow(audio, RenderSampleRate),
 			CompositePeak: CompositePeakShape(entry.Candidate.Algorithm, entry.Candidate.Ops),
-		})
-		existing[sig] = true
-		added++
-	}
-	return added
+		}
+	})
+	tc.Entries = append(tc.Entries, added...)
+	return len(added)
 }
 
 // LoadTimbreCodebook reads a timbre codebook from a binary file.
