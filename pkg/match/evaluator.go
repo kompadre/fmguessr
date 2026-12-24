@@ -12,7 +12,7 @@ import (
 // Evaluator is the only place that scores candidates against the target. Every search step
 // shares it, so their distances are directly comparable.
 type Evaluator struct {
-	Target    []float64 // RMS-normalized target audio
+	Target    []float64 // RMS-normalized target audio without rumble
 	TargetRMS float64   // Target level before normalization (<= 1e-4 disables the loudness penalty)
 	Note      uint8
 	Dur       time.Duration
@@ -27,6 +27,7 @@ type Evaluator struct {
 
 // NewEvaluator prepares the target once for repeated scoring.
 func NewEvaluator(target []float64, targetRMS float64, note uint8, dur time.Duration) *Evaluator {
+	target = NormalizeRMS(RemoveRumble(target, RenderSampleRate))
 	return &Evaluator{
 		Target:    target,
 		TargetRMS: targetRMS,
@@ -56,7 +57,7 @@ func (e *Evaluator) held() time.Duration {
 // render returns the candidate's audio cut to the target length and RMS-normalized,
 // plus its level before normalization. The caller accounts for the render.
 func (e *Evaluator) render(c *Candidate) (norm []float64, rawRMS float64) {
-	pcm := TrimOrPad(e.Render(c), len(e.Target))
+	pcm := RemoveRumble(TrimOrPad(e.Render(c), len(e.Target)), RenderSampleRate)
 	rawRMS, norm = CalcRMSAndNormalize(0.1, pcm)
 	if e.Gate > 0 {
 		// The target's level was measured while it sounded, so leave out the silence after it.

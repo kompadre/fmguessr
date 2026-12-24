@@ -139,6 +139,29 @@ func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
 	return samples
 }
 
+// RemoveRumble returns samples without what lies below hearing (4th-order high-pass at 20 Hz).
+// Recordings and patches with very slow operators can carry most of their energy there, which
+// would otherwise dominate levels, spectra and pitch detection.
+func RemoveRumble(samples []float64, sampleRate int) []float64 {
+	out := make([]float64, len(samples))
+	copy(out, samples)
+	w := 2 * math.Pi * 20 / float64(sampleRate)
+	sin, cos := math.Sincos(w)
+	for _, q := range []float64{0.54120, 1.30656} { // Butterworth
+		alpha := sin / (2 * q)
+		a0 := 1 + alpha
+		b0, b1 := (1+cos)/2/a0, -(1+cos)/a0
+		a1, a2 := -2*cos/a0, (1-alpha)/a0
+		var x1, x2, y1, y2 float64
+		for i, x := range out {
+			y := b0*x + b1*x1 + b0*x2 - a1*y1 - a2*y2
+			x1, x2, y1, y2 = x, x1, y, y1
+			out[i] = y
+		}
+	}
+	return out
+}
+
 // NoteEnd finds where a target that is followed by silence stops sounding, and whether it was cut
 // off at full level rather than fading out. It returns len(samples) if it sounds until the end.
 func NoteEnd(samples []float64, sampleRate int) (end int, cutOff bool) {

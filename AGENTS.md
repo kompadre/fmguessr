@@ -116,6 +116,8 @@ type Matcher interface {
 - Pianoroll playback: `playNoteOnChannel(channel, midi)` via worklet `send_midi(0x90 | ch, ...)`. Channel = VoiceBank array index.
 
 **Distance metrics:**
+- Everything below 20 Hz is inaudible and removed (`RemoveRumble`) from both target and candidate before scoring, pitch detection and judging.
+- Pitch: our own detector (`pitch.go`), 15-4500 Hz; pretrained models (CREPE, SwiftF0) cover only about 31-2100 Hz. Sounds above C7 get a key two octaves lower.
 - Search score: `soundTarget.distance` (`sound_distance.go`) — weighted band spectra over time at the best matching level, plus the loudness error over time. `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
 
 **GA convergence:**

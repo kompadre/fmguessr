@@ -50,7 +50,7 @@ func loadTarget(path string, note int) (*prepared, error) {
 	p.audio = match.NormalizeRMS(match.TrimOrPad(match.NormalizeRMS(samples), n))
 
 	p.heard, p.gate = match.Retune(p.audio, -p.cents), targetDur
-	if end, cutOff := match.NoteEnd(p.heard, rate); end < len(p.heard) {
+	if end, cutOff := match.NoteEnd(match.RemoveRumble(p.heard, rate), rate); end < len(p.heard) {
 		p.gate = time.Duration(end) * time.Second / rate
 		if cutOff {
 			p.heard = p.heard[:end]
@@ -77,7 +77,7 @@ func (j *judge) verdict(p *prepared, c *match.Candidate) (Verdict, error) {
 }
 
 func (j *judge) compare(target, cand []float64) (Verdict, error) {
-	target, cand = alignOnsets(target, cand)
+	target, cand = alignOnsets(match.RemoveRumble(target, rate), match.RemoveRumble(cand, rate))
 	v := Verdict{Spectrum: spectrumDistance(target, cand), Envelope: envelopeError(target, cand)}
 
 	// Any plausible reading of the target's pitch will do.

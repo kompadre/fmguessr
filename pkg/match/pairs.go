@@ -120,10 +120,15 @@ func renderPairTunings(ctx context.Context, eval *Evaluator) []*pairTuning {
 		from = RenderSampleRate / 10
 		to   = RenderSampleRate * 3 / 10
 	)
+	// An operator above half the sample rate folds back as an unrelated tone.
+	highest := 0.45 * RenderSampleRate / (440 * math.Exp2((float64(eval.Note)-69)/12))
 	var tunings []*pairTuning
 	for _, fb := range []uint8{0, pairFeedback} {
 		for _, c := range pairCarriers {
 			for _, m := range pairModulators {
+				if float64(max(c, m)) > highest {
+					continue
+				}
 				tunings = append(tunings, &pairTuning{carrier: c, modulator: m, feedback: fb,
 					spectra: make([][]float64, len(pairModLevels)), norms: make([]float64, len(pairModLevels))})
 			}

@@ -180,7 +180,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		targetRMS = CalcRMS(target)
 	}
 	gate := time.Duration(0)
-	if end, cutOff := NoteEnd(target, RenderSampleRate); end < len(target) {
+	if end, cutOff := NoteEnd(RemoveRumble(target, RenderSampleRate), RenderSampleRate); end < len(target) {
 		held := time.Duration(end) * time.Second / RenderSampleRate
 		if cutOff {
 			// Nobody knows how it would have gone on: compare only what was recorded.

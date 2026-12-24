@@ -14,6 +14,14 @@ const (
 	pitchMinHz     = 30.0
 	pitchMaxHz     = 4500.0
 	maxPitchCands  = 4
+
+	// Notes below pitchMinHz need a longer frame, which blurs everything else: second try only.
+	deepFrameSize = 8192
+	deepMinHz     = 15.0
+
+	// The DX7's top key. Sounds above it are played two octaves lower: up there, only a handful of
+	// ratios stay below half the sample rate, and hardly any reach partials below the key's pitch.
+	highestKey = 96
 )
 
 // Confidence levels. White noise scores below 0.01; a clear single pitch scores above 0.7.
@@ -41,9 +49,9 @@ type lagPeak struct{ lag, val float64 }
 
 // periodicityPeaks returns the local maxima of the normalized autocorrelation (McLeod's NSDF)
 // within the pitch range, shortest period first. A value of 1 means perfect repetition.
-func periodicityPeaks(frame []float64, sampleRate int) []lagPeak {
+func periodicityPeaks(frame []float64, sampleRate int, minHz float64) []lagPeak {
 	n := len(frame)
-	maxLag := min(int(float64(sampleRate)/pitchMinHz), n/2)
+	maxLag := min(int(float64(sampleRate)/minHz), n/2)
 	minLag := max(int(float64(sampleRate)/pitchMaxHz), 2)
 	if maxLag <= minLag+1 {
 		return nil
@@ -111,8 +119,8 @@ func periodicityPeaks(frame []float64, sampleRate int) []lagPeak {
 type pitchVote struct{ freq, weight float64 }
 
 // framePitchVotes lets each threshold pick the shortest period that repeats well enough.
-func framePitchVotes(frame []float64, sampleRate int) []pitchVote {
-	peaks := periodicityPeaks(frame, sampleRate)
+func framePitchVotes(frame []float64, sampleRate int, minHz float64) []pitchVote {
+	peaks := periodicityPeaks(frame, sampleRate, minHz)
 	best := 0.0
 	for _, p := range peaks {
 		best = math.Max(best, p.val)
@@ -167,7 +175,7 @@ func groupPitchVotes(votes []pitchVote, total float64) []PitchCandidate {
 // DetectPitchFrame estimates the fundamental frequency of a single frame.
 // Returns the frequency in Hz and a confidence of 0-1, or 0, 0 if nothing repeats.
 func DetectPitchFrame(frame []float64, sampleRate int) (float64, float64) {
-	cands := groupPitchVotes(framePitchVotes(frame, sampleRate), 1)
+	cands := groupPitchVotes(framePitchVotes(frame, sampleRate, pitchMinHz), 1)
 	if len(cands) == 0 {
 		return 0, 0
 	}
@@ -178,7 +186,19 @@ func DetectPitchFrame(frame []float64, sampleRate int) (float64, float64) {
 // Louder frames count for more. A single dominant candidate means a clear pitch; several close
 // ones mean the sound is ambiguous (typically octaves, or inharmonic partials).
 func DetectPitchCandidates(samples []float64, sampleRate int) []PitchCandidate {
-	size := min(pitchFrameSize, len(samples))
+	cands := detectPitchCandidates(samples, sampleRate, pitchFrameSize, pitchMinHz)
+	if len(cands) > 0 && cands[0].Confidence >= minNoteConfidence {
+		return cands
+	}
+	deep := detectPitchCandidates(samples, sampleRate, deepFrameSize, deepMinHz)
+	if len(deep) > 0 && deep[0].Confidence >= minDetuneConfidence {
+		return deep
+	}
+	return cands
+}
+
+func detectPitchCandidates(samples []float64, sampleRate, frameSize int, minHz float64) []PitchCandidate {
+	size := min(frameSize, len(samples))
 	if size < 512 {
 		return nil
 	}
@@ -202,7 +222,7 @@ func DetectPitchCandidates(samples []float64, sampleRate int) []PitchCandidate {
 		}
 		total += w
 		start := i * pitchHopSize
-		for _, v := range framePitchVotes(samples[start:start+size], sampleRate) {
+		for _, v := range framePitchVotes(samples[start:start+size], sampleRate, minHz) {
 			votes = append(votes, pitchVote{v.freq, v.weight * w})
 		}
 	}
@@ -211,17 +231,21 @@ func DetectPitchCandidates(samples []float64, sampleRate int) []PitchCandidate {
 
 // ResolveNote picks the MIDI note to render at and how far the target is detuned from it, in
 // cents. A requestedNote >= 0 wins over detection; the detune is then only used if the detected
-// pitch is within half a semitone of that note.
+// pitch is within half a semitone of that note. A detected pitch above highestKey gives a key two
+// octaves lower.
 func ResolveNote(f TargetFeatures, requestedNote int) (note int, detuneCents float64) {
 	note = 60
 	if requestedNote >= 0 {
 		note = min(requestedNote, 127)
 	}
-	if f.F0 <= 20 || f.F0Confidence < minNoteConfidence {
+	if f.F0 <= deepMinHz || f.F0Confidence < minNoteConfidence {
 		return note, 0
 	}
 	exact := 69 + 12*math.Log2(f.F0/440)
 	if requestedNote < 0 {
+		for math.Round(exact) > highestKey {
+			exact -= 24
+		}
 		note = max(0, min(127, int(math.Round(exact))))
 	}
 	if cents := 100 * (exact - float64(note)); f.F0Confidence >= minDetuneConfidence && math.Abs(cents) <= 50 {

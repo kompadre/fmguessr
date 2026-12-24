@@ -84,6 +84,7 @@ func ExtractBrightness(samples []float64, sampleRate int) TargetFeatures {
 
 func ExtractFeatures(samples []float64, sampleRate int) TargetFeatures {
 	f := TargetFeatures{}
+	samples = RemoveRumble(samples, sampleRate)
 	f.TargetRMS = CalcRMS(samples)
 
 	// Pitch detection & jump trajectory

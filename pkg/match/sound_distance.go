@@ -16,8 +16,9 @@ func newSoundBands(note uint8) soundBands {
 	if note < 45 {
 		b.size = 8192 // partials are too close for the shorter window
 	}
-	limit := int(12000 / (float64(RenderSampleRate) / float64(b.size)))
-	for at := 1; at < limit; {
+	bin := float64(RenderSampleRate) / float64(b.size)
+	limit := int(12000 / bin)
+	for at := int(math.Ceil(20 / bin)); at < limit; {
 		width := max(1, int(float64(at)*0.015))
 		b.lo, b.hi = append(b.lo, at), append(b.hi, at+width)
 		at += width
