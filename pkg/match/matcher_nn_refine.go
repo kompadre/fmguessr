@@ -13,15 +13,9 @@ func (s *NNRefine) Name() string { return "NNRefine" }
 func (s *NNRefine) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	result := MatcherResult{}
 	cfg := in.Config
-	target := in.Target
-	features := in.Features
 
 	if len(in.State.NNCandidates) == 0 {
 		return result
-	}
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
 	}
 
 	nnDist := in.State.NNCandidates[0].Fitness
@@ -41,10 +35,10 @@ func (s *NNRefine) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		initialPatch = &in.Cohort.Best
 	}
 
-	liveOpt := NewLiveOptimizer(ctx, target, initialPatch, 1000, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS).WithTargetMel(in.TargetMel).WithRNG(newStreamRNG(cfg.Seed, s.Name()))
+	liveOpt := newLiveOptimizer(ctx, in.Eval, initialPatch, 1000, cfg.Verbose).WithRNG(newStreamRNG(cfg.Seed, s.Name()))
 	in.State.LiveOpt = liveOpt
 	refined := liveOpt.Run()
-	diffOpt := NewDiffOptimizer(ctx, target, refined, 5, cfg.Verbose, cfg.MIDINote, cfg.RenderDur, rawTargetRMS)
+	diffOpt := newDiffOptimizer(ctx, in.Eval, refined, 5, cfg.Verbose)
 	diffRefined := diffOpt.RunAlternating(2)
 	if diffOpt.bestDist < liveOpt.bestDist {
 		refined = diffRefined

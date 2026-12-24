@@ -17,7 +17,8 @@
 - Never export `malloc`/`free` from WASM. Use static pre-allocated buffers (`get_patch_buffer()`, `load_voice_from_buffer()`).
 - AudioManager is a singleton — `initAudio()` runs once. Never re-call `addModule()` after initial setup.
 - Shutdown is disabled for testing — `shutdownAll()`, `setPianorollStop()`, `extendIdle()` are no-ops.
-- `evaluateBatchParallel` takes `ctx context.Context` as its first parameter. Always pass it through from the enclosing function.
+- Score candidates only through the shared `Evaluator` (`in.Eval`): `FitnessBatch` for search, `ScoreViews` for final ranking. Pass `ctx` through from the enclosing function; it carries cancellation and the render budget.
+- Take randomness from `Config.Seed` via `newStreamRNG`/`deriveSeed`, never from the clock, and never let map iteration order affect results. Same seed must give a byte-identical bank.
 
 ## Git & Version Control Rules
 
@@ -74,7 +75,7 @@ type Matcher interface {
 ### Candidate Layout
 
 - `RawBase [128]byte` — fixed-size DX7 patch template. `NoRawBase` (all zeros) = no template.
-- `Scores [NumScoreTypes]float64` — indexed by `ScoreTimbre`, `ScoreTemporal`, `ScoreFormant`. `math.NaN()` = not scored.
+- `Scores [NumScoreTypes]float64` — one per view: `ScoreTimbre` (static spectrum), `ScoreTemporal` (movement over time), `ScoreFormant`. Filled by `Evaluator.ScoreViews`; `math.NaN()` = not scored.
 - `EmptyCandidate` — zero-value sentinel for uninitialized pool/cohort slots.
 - `nanScores()` — returns a Scores array initialized to NaN.
 - `Fitness = math.MaxFloat64` means unevaluated.
@@ -82,9 +83,9 @@ type Matcher interface {
 
 ### Key constraints
 
-- `RenderCandidate` creates a fresh MSFA synth per call. `evaluateBatchParallel` uses `GOMAXPROCS` workers and accepts `ctx context.Context` for mid-batch cancellation.
+- `RenderCandidate` creates a fresh MSFA synth per call. `Evaluator.FitnessBatch` uses `GOMAXPROCS` workers and stops at batch boundaries once `Config.MaxRenders` is spent.
 - `microMutate`/`envelopeMutate` must receive `rng` (constant seed kills diversity).
-- `cachedTargetMel` is local to `Run()`, passed via `MatcherInput.TargetMel` — never global.
+- The `Evaluator` (with the cached target mel) is local to `Run()`, passed via `MatcherInput.Eval` — never global.
 - Render duration capped at 3.0s. Target WAV truncated on load.
 - REST API: single-worker queue, 5 jobs max, 800KB upload limit.
 - Probe endpoint: truncates WAV to 2s window centered on energy peak, extracts F0 from peak frame via `DetectPitchFrame`. No codebook matching (handled by CodebookSearch step). Returns timing fields (`read_ms`, `decode_ms`, `probe_ms`) and `peak_f0_hz`.
@@ -116,7 +117,7 @@ type Matcher interface {
 **GA convergence:**
 - Absolute threshold (0.001), 5-gen patience, min 20 global gens.
 - Settle phase: 5 quiet generations to confirm convergence (no injection).
-- Line search: batched into single `evaluateBatchParallel` call.
+- Line search: batched into single `FitnessBatch` call.
 - Top-32 export: diverse assembly from island bests + formant + NN + GA.
 
 **Caching:**

@@ -16,13 +16,10 @@ import (
 // regularized Gauss-Newton normal equations (J^T J + \lambda I) \Delta\theta = J^T E
 // to steer parameter delta vectors directly toward the target audio.
 type DiffOptimizer struct {
-	targetNorm   []float64
-	rawTargetRMS float64
+	eval         *Evaluator
 	currentPatch *Candidate
 	bestPatch    *Candidate
 	bestDist     float64
-	note         uint8
-	dur          time.Duration
 	maxIter      int
 	verbose      bool
 	sampleRate   int
@@ -50,19 +47,20 @@ func NewDiffOptimizer(ctx context.Context, target []float64, initial *Candidate,
 		tRMS = CalcRMS(target)
 	}
 
+	return newDiffOptimizer(ctx, NewEvaluator(targetNorm, tRMS, note, dur), initial, maxIter, verbose)
+}
+
+func newDiffOptimizer(ctx context.Context, eval *Evaluator, initial *Candidate, maxIter int, verbose bool) *DiffOptimizer {
 	startPatch := initial
 	if startPatch == nil {
 		startPatch = DecodeVoicePatch(epiano)
 	}
 
 	return &DiffOptimizer{
-		targetNorm:   targetNorm,
-		rawTargetRMS: tRMS,
+		eval:         eval,
 		currentPatch: startPatch.Copy(),
 		bestPatch:    startPatch.Copy(),
 		bestDist:     math.MaxFloat64,
-		note:         note,
-		dur:          dur,
 		maxIter:      maxIter,
 		verbose:      verbose,
 		sampleRate:   44100,
@@ -101,7 +99,7 @@ func (opt *DiffOptimizer) SetSkipTopology(skip bool) {
 // Called after optimization phases to avoid re-rendering later.
 func (opt *DiffOptimizer) cacheBestSpec() {
 	countRenders(opt.ctx, 1)
-	pcm := RenderCandidate(opt.bestPatch, opt.note, opt.dur)
+	pcm := RenderCandidate(opt.bestPatch, opt.eval.Note, opt.eval.Dur)
 	norm := NormalizeRMS(pcm)
 	opt.bestSpecPCM = pcm
 	opt.bestSpec = ExtractTemporalTimbreSpec(norm, opt.sampleRate)
@@ -195,7 +193,7 @@ func (opt *DiffOptimizer) RunTopologySweep() float64 {
 		cands[algo] = c
 	}
 
-	fits, _ := evaluateBatchParallel(opt.ctx, cands, opt.targetNorm, opt.note, opt.dur, opt.rawTargetRMS, nil)
+	fits, _ := opt.eval.FitnessBatch(opt.ctx, cands)
 	bestAlgo := opt.currentPatch.Algorithm
 	for algo, fit := range fits {
 		if fit < opt.bestDist {
@@ -218,7 +216,7 @@ func (opt *DiffOptimizer) RunPhase(knobs []KnobDef, phaseName string, maxIters i
 		return opt.bestDist
 	}
 
-	targetSpecVec := ExtractTemporalTimbreSpec(opt.targetNorm, opt.sampleRate).ToExtendedVector()
+	targetSpecVec := ExtractTemporalTimbreSpec(opt.eval.Target, opt.sampleRate).ToExtendedVector()
 	numFeatures := len(targetSpecVec)
 
 phaseLoop:
@@ -236,7 +234,7 @@ phaseLoop:
 		improved := false
 
 		countRenders(opt.ctx, 1)
-		currPcm := RenderCandidate(opt.currentPatch, opt.note, opt.dur)
+		currPcm := RenderCandidate(opt.currentPatch, opt.eval.Note, opt.eval.Dur)
 		currNorm := NormalizeRMS(currPcm)
 		currSpecVec := ExtractTemporalTimbreSpec(currNorm, opt.sampleRate).ToExtendedVector()
 
@@ -329,7 +327,7 @@ phaseLoop:
 		}
 
 		if len(lineCands) > 0 {
-			fits, _ := evaluateBatchParallel(opt.ctx, lineCands, opt.targetNorm, opt.note, opt.dur, opt.rawTargetRMS, nil)
+			fits, _ := opt.eval.FitnessBatch(opt.ctx, lineCands)
 			for i, fit := range fits {
 				if fit < opt.bestDist {
 					opt.bestDist = fit
@@ -349,7 +347,7 @@ phaseLoop:
 		if !improved {
 			coupledCands, coupledMeta := generateCoupledOperatorCandidates(opt.currentPatch, knobs)
 			if len(coupledCands) > 0 {
-				fits, _ := evaluateBatchParallel(opt.ctx, coupledCands, opt.targetNorm, opt.note, opt.dur, opt.rawTargetRMS, nil)
+				fits, _ := opt.eval.FitnessBatch(opt.ctx, coupledCands)
 				for i, fit := range fits {
 					if fit < opt.bestDist {
 						opt.bestDist = fit
@@ -377,7 +375,7 @@ phaseLoop:
 // RunAlternating performs a 32-algorithm topology sweep (unless skipTopology) followed by alternating
 // back-to-back Timbre and Temporal optimization phases.
 func (opt *DiffOptimizer) RunAlternating(cycles int) *Candidate {
-	initialFits, _ := evaluateBatchParallel(opt.ctx, []*Candidate{opt.currentPatch}, opt.targetNorm, opt.note, opt.dur, opt.rawTargetRMS, nil)
+	initialFits, _ := opt.eval.FitnessBatch(opt.ctx, []*Candidate{opt.currentPatch})
 	if len(initialFits) > 0 && initialFits[0] < opt.bestDist {
 		opt.bestDist = initialFits[0]
 	}
@@ -465,7 +463,7 @@ func (opt *DiffOptimizer) buildJacobian(base *Candidate, knobs []KnobDef, currNo
 	countRenders(opt.ctx, numKnobs)
 	// Render micro-shifted candidates individually for Jacobian computation
 	for i := 0; i < numKnobs; i++ {
-		pcm := RenderCandidate(cands[i], opt.note, opt.dur)
+		pcm := RenderCandidate(cands[i], opt.eval.Note, opt.eval.Dur)
 		normPcm := NormalizeRMS(pcm)
 		specVec := ExtractTemporalTimbreSpec(normPcm, opt.sampleRate).ToExtendedVector()
 

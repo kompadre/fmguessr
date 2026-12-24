@@ -30,15 +30,10 @@ func (s *FormantGenerate) Run(ctx context.Context, in MatcherInput) MatcherResul
 		return result
 	}
 
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
-	}
 
 	for _, fc := range formantCandidates {
-		fcFits, _ := evaluateBatchParallel(ctx, []*Candidate{fc}, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+		fcFits, _ := in.Eval.FitnessBatch(ctx, []*Candidate{fc})
 		fc.Fitness = fcFits[0]
-		fc.Scores[ScoreFormant] = fcFits[0]
 	}
 
 	for i := 0; i < len(formantCandidates) && i < MaxCohortLen; i++ {

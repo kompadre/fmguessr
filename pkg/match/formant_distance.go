@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"time"
 )
 
 // FormantDistance computes the distance between two sets of formant peaks.
@@ -268,14 +267,10 @@ func formantMatchAlgorithm(targetFormants []FormantPeak, algo uint8, noteFreq fl
 // Runs maxIter passes (each pass sweeps all knobs).
 func FormantRefine(
 	ctx context.Context,
+	eval *Evaluator,
 	cand *Candidate,
 	targetFormants []FormantPeak,
 	noteFreq float64,
-	note uint8,
-	dur time.Duration,
-	target []float64,
-	rawTargetRMS float64,
-	targetMel *PrecomputedTargetMel,
 	originalMelDist float64,
 	tolerance float64, // e.g. 0.10 = 10%
 	maxIter int,
@@ -314,9 +309,7 @@ func FormantRefine(
 				if !reserveRenders(ctx, 1) {
 					return best, bestFormantDist
 				}
-				trialAudio := RenderCandidate(trial, note, dur)
-				trialNorm := NormalizeRMS(TrimOrPad(trialAudio, len(target)))
-				trialMelDist := MelCosineDistanceCached(targetMel, trialNorm, RenderSampleRate)
+				trialMelDist := eval.fitness(eval.render(trial))
 
 				if trialMelDist <= melCeiling {
 					bestFormantDist = trialFormantDist
@@ -337,10 +330,7 @@ func FormantRefine(
 
 		if verbose {
 			// Check current mel distance
-			countRenders(ctx, 1)
-			bestAudio := RenderCandidate(best, note, dur)
-			bestNorm := NormalizeRMS(TrimOrPad(bestAudio, len(target)))
-			currentMel := MelCosineDistanceCached(targetMel, bestNorm, RenderSampleRate)
+			currentMel := eval.Fitness(ctx, best)
 			fmt.Printf("[formant-refine] iter %d: formant=%.6f mel=%.6f (ceiling=%.6f)\n",
 				iter+1, bestFormantDist, currentMel, melCeiling)
 		}

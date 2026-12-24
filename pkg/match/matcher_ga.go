@@ -13,13 +13,8 @@ func (s *GAStep) Name() string { return "GAStep" }
 func (s *GAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	result := MatcherResult{}
 	cfg := in.Config
-	target := in.Target
 	features := in.Features
 
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
-	}
 
 	popSize := cfg.GA.Population
 	if popSize < 32 {
@@ -92,7 +87,7 @@ func (s *GAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		}
 	}
 
-	initialFits, initialFeats := evaluateBatchParallel(ctx, allInitialCandidates, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+	initialFits, initialFeats := in.Eval.FitnessBatch(ctx, allInitialCandidates)
 	totalEvals := len(allInitialCandidates)
 
 	idx := 0
@@ -144,7 +139,7 @@ nicheLoop:
 				allGenCandidates = append(allGenCandidates, cand)
 			}
 		}
-		genFits, genFeats := evaluateBatchParallel(ctx, allGenCandidates, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+		genFits, genFeats := in.Eval.FitnessBatch(ctx, allGenCandidates)
 		totalEvals += len(allGenCandidates)
 		for algo := 0; algo < 32; algo++ {
 			indices := islandNextCandIdx[algo]
@@ -223,7 +218,7 @@ nicheLoop:
 				break
 			}
 			nextCandidates := globalGA.Evolve(features)
-			nextFitnesses, nextFeatures := evaluateBatchParallel(ctx, nextCandidates, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+			nextFitnesses, nextFeatures := in.Eval.FitnessBatch(ctx, nextCandidates)
 			totalEvals += len(nextCandidates)
 			globalGA.SetPopulation(nextCandidates, nextFitnesses, nextFeatures)
 

@@ -18,10 +18,6 @@ func (s *CodebookSearch) Run(ctx context.Context, in MatcherInput) MatcherResult
 	cb := in.Codebook
 	target := in.Target
 	cfg := in.Config
-	rawTargetRMS := in.Features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
-	}
 	targetFp := ComputeFingerprint(target, RenderSampleRate)
 
 	if in.TimbreCB != nil && len(in.TimbreCB.Entries) > 0 {
@@ -31,9 +27,8 @@ func (s *CodebookSearch) Run(ctx context.Context, in MatcherInput) MatcherResult
 		timMatches, _ := in.TimbreCB.SearchKNNTimbreWithDistances(timbreSpec, codebookTopK)
 
 		if len(fpMatches) > 0 {
-			fpFits, _ := evaluateBatchParallel(ctx, fpMatches, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+			fpFits, _ := in.Eval.FitnessBatch(ctx, fpMatches)
 			for i, c := range fpMatches {
-				c.Scores[ScoreTimbre] = fpFits[i]
 				c.Fitness = fpFits[i]
 			}
 			for i := 0; i < len(fpMatches) && i < MaxCohortLen; i++ {
@@ -48,9 +43,8 @@ func (s *CodebookSearch) Run(ctx context.Context, in MatcherInput) MatcherResult
 		}
 
 		if len(timMatches) > 0 {
-			timFits, _ := evaluateBatchParallel(ctx, timMatches, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+			timFits, _ := in.Eval.FitnessBatch(ctx, timMatches)
 			for i, c := range timMatches {
-				c.Scores[ScoreTimbre] = timFits[i]
 				c.Fitness = timFits[i]
 			}
 			for i := 0; i < len(timMatches) && i < MaxCohortLen; i++ {
@@ -72,7 +66,7 @@ func (s *CodebookSearch) Run(ctx context.Context, in MatcherInput) MatcherResult
 		knnMap := make(map[uint8]*Candidate)
 		knnMapDists := make(map[uint8]float64)
 		for _, matchCand := range allMatches {
-			dist := matchCand.Scores[ScoreTimbre]
+			dist := matchCand.Fitness
 			algo := matchCand.Algorithm
 			if existing, ok := knnMapDists[algo]; !ok || dist < existing {
 				knnMap[algo] = matchCand
@@ -133,13 +127,12 @@ func (s *CodebookSearch) Run(ctx context.Context, in MatcherInput) MatcherResult
 		}
 		knnMatches := cb.SearchKNN(targetFp, topK)
 		if len(knnMatches) > 0 {
-			knnFits, _ := evaluateBatchParallel(ctx, knnMatches, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+			knnFits, _ := in.Eval.FitnessBatch(ctx, knnMatches)
 			bestCodebookDist := math.MaxFloat64
 			var bestCodebookCand *Candidate
 			knnMap := make(map[uint8]*Candidate)
 			knnMapDists := make(map[uint8]float64)
 			for i, matchCand := range knnMatches {
-				matchCand.Scores[ScoreTimbre] = knnFits[i]
 				matchCand.Fitness = knnFits[i]
 				algo := matchCand.Algorithm
 				if existing, ok := knnMapDists[algo]; !ok || knnFits[i] < existing {

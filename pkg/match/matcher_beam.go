@@ -13,14 +13,9 @@ func (s *BeamSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	result := MatcherResult{}
 	cfg := in.Config
 	target := in.Target
-	features := in.Features
 
 	if !cfg.UseBeamSearch {
 		return result
-	}
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
 	}
 
 	var opCache *OperatorCache
@@ -47,7 +42,7 @@ func (s *BeamSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 
 	beamResult := RunConstructiveBeam(
 		ctx,
-		target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur,
+		in.Eval,
 		opCache, beamCB, in.TimbreCB, targetPeakShape, targetCachedSTFT,
 		beamWidth, beamRenders,
 		func(s string) { if cfg.Verbose { fmt.Println(s) } },

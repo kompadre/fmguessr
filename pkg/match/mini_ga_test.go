@@ -26,7 +26,7 @@ func TestOperatorMiniGA(t *testing.T) {
 	rawTargetRMS := match.CalcRMS(targetAudio)
 
 	// Run operator mini-GA
-	best := match.RunOperatorMiniGA(context.Background(), rand.New(rand.NewSource(1)), parents, targetNorm, 60, 1*time.Second, rawTargetRMS, 25, 32, true)
+	best := match.RunOperatorMiniGA(context.Background(), rand.New(rand.NewSource(1)), match.NewEvaluator(targetNorm, rawTargetRMS, 60, 1*time.Second), parents, 25, 32, true)
 
 	if best == nil {
 		t.Fatalf("RunOperatorMiniGA returned nil candidate")

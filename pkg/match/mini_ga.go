@@ -6,12 +6,11 @@ import (
 	"math"
 	"math/rand"
 	"sort"
-	"time"
 )
 
 // RunOperatorMiniGA executes an ultra-fast local mini-GA (5-10 generations) that cross-breeds
 // modular operator blocks across top candidate patches and algorithm topologies.
-func RunOperatorMiniGA(ctx context.Context, rng *rand.Rand, parents []*Candidate, targetNorm []float64, note uint8, dur time.Duration, rawTargetRMS float64, generations int, popSize int, verbose bool) *Candidate {
+func RunOperatorMiniGA(ctx context.Context, rng *rand.Rand, eval *Evaluator, parents []*Candidate, generations int, popSize int, verbose bool) *Candidate {
 	if len(parents) == 0 {
 		return nil
 	}
@@ -54,7 +53,7 @@ func RunOperatorMiniGA(ctx context.Context, rng *rand.Rand, parents []*Candidate
 	}
 
 	// Evaluate initial mini-GA population
-	fits, _ := evaluateBatchParallel(ctx, pop, targetNorm, note, dur, rawTargetRMS, nil)
+	fits, _ := eval.FitnessBatch(ctx, pop)
 	for i, f := range fits {
 		pop[i].Fitness = f
 		if f < bestFit {
@@ -162,7 +161,7 @@ func RunOperatorMiniGA(ctx context.Context, rng *rand.Rand, parents []*Candidate
 
 		// Parallel batch evaluation of generation offspring
 		pop = nextPop
-		fits, _ = evaluateBatchParallel(ctx, pop, targetNorm, note, dur, rawTargetRMS, nil)
+		fits, _ = eval.FitnessBatch(ctx, pop)
 
 		for i, f := range fits {
 			pop[i].Fitness = f

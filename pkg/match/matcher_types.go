@@ -74,7 +74,7 @@ type MatcherInput struct {
 	Target    []float64
 	Features  TargetFeatures
 	Config    Config
-	TargetMel *PrecomputedTargetMel
+	Eval      *Evaluator
 	Cohort    *ResultsCohort
 	Pool      *CandidatePool
 	Codebook  *Codebook
@@ -91,6 +91,43 @@ type MatcherResult struct {
 type Matcher interface {
 	Name() string
 	Run(ctx context.Context, in MatcherInput) MatcherResult
+}
+
+// scoreCohort scores everything a step returned on every view and lets each candidate compete
+// in every list, whichever list the step put it in.
+func scoreCohort(ctx context.Context, eval *Evaluator, in ResultsCohort) ResultsCohort {
+	var cands []*Candidate
+	seen := make(map[string]bool)
+	add := func(c Candidate) {
+		if c == EmptyCandidate || c.Fitness >= math.MaxFloat64 {
+			return
+		}
+		if sig := string(c.Encode()); !seen[sig] {
+			seen[sig] = true
+			cands = append(cands, &c)
+		}
+	}
+	add(in.Best)
+	for i := 0; i < MaxCohortLen; i++ {
+		if i < in.TimbralN {
+			add(in.Timbral[i])
+		}
+		if i < in.FullN {
+			add(in.Full[i])
+		}
+		if i < in.FormantN {
+			add(in.Formant[i])
+		}
+	}
+	eval.ScoreViews(ctx, cands)
+
+	out := ResultsCohort{Best: in.Best}
+	for _, c := range cands {
+		insertIntoCohort(out.Timbral[:], &out.TimbralN, *c, ScoreTimbre)
+		insertIntoCohort(out.Full[:], &out.FullN, *c, ScoreTemporal)
+		insertIntoCohort(out.Formant[:], &out.FormantN, *c, ScoreFormant)
+	}
+	return out
 }
 
 func (rc *ResultsCohort) Reconcile(other ResultsCohort) {

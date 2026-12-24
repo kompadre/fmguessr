@@ -12,15 +12,9 @@ func finalize(
 	cohort *ResultsCohort,
 	pool *CandidatePool,
 	state *MatcherState,
-	target []float64,
-	features TargetFeatures,
-	cachedTargetMel *PrecomputedTargetMel,
+	eval *Evaluator,
 	cfg Config,
 ) Result {
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
-	}
 	best := cohort.Best
 	if best == EmptyCandidate || best.Fitness >= math.MaxFloat64 {
 		poolBest := pool.Best()
@@ -30,19 +24,14 @@ func finalize(
 	}
 	if best == EmptyCandidate || best.Fitness >= math.MaxFloat64 {
 		best = *DecodeVoicePatch(epiano)
-		best.Fitness = evaluateSingleCandidate(ctx, &best, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
+		best.Fitness = eval.Fitness(ctx, &best)
 	}
 
 	seen := make(map[string]bool)
 	var topN []*Candidate
 	addUnique := func(c *Candidate) {
-		if c == nil {
+		if c == nil || c.Fitness >= math.MaxFloat64 {
 			return
-		}
-		if c.Fitness >= math.MaxFloat64 {
-			piano := DecodeVoicePatch(epiano)
-			piano.Fitness = evaluateSingleCandidate(ctx, piano, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, cachedTargetMel)
-			c = piano
 		}
 		sig := string(c.Encode())
 		if !seen[sig] {
@@ -51,15 +40,24 @@ func finalize(
 		}
 	}
 
-	addUnique(&best)
+	// Add copies: calibration below must not alter the per-view lists.
+	first := best
+	addUnique(&first)
 	for i := 0; i < cohort.TimbralN; i++ {
-		addUnique(&cohort.Timbral[i])
+		c := cohort.Timbral[i]
+		addUnique(&c)
+	}
+	for i := 0; i < cohort.FullN; i++ {
+		c := cohort.Full[i]
+		addUnique(&c)
 	}
 	for i := 0; i < cohort.FormantN; i++ {
-		addUnique(&cohort.Formant[i])
+		c := cohort.Formant[i]
+		addUnique(&c)
 	}
 	for _, nc := range state.NNCandidates {
-		addUnique(nc)
+		c := *nc
+		addUnique(&c)
 	}
 	for i := 0; i < pool.N; i++ {
 		c := pool.Slots[i]
@@ -77,28 +75,16 @@ func finalize(
 		topN = topN[:32]
 	}
 
-	countRenders(ctx, 1+len(topN))
-	best.CalibrateCarrierLevels(rawTargetRMS, cfg.MIDINote, cfg.RenderDur)
+	// Calibration changes the patches, so score what is actually exported, then re-rank.
+	countRenders(ctx, len(topN))
 	for _, c := range topN {
-		c.CalibrateCarrierLevels(rawTargetRMS, cfg.MIDINote, cfg.RenderDur)
+		c.CalibrateCarrierLevels(eval.TargetRMS, cfg.MIDINote, cfg.RenderDur)
 	}
-
-	if cfg.Ctx == nil || cfg.Ctx.Err() == nil {
-		targetSpec := ExtractTemporalTimbreSpec(target, RenderSampleRate)
-		for i := 0; i < cohort.TimbralN; i++ {
-			c := &cohort.Timbral[i]
-			if !math.IsNaN(c.Scores[ScoreTemporal]) {
-				continue
-			}
-			countRenders(ctx, 1)
-			pcm := RenderCandidate(c, cfg.MIDINote, cfg.RenderDur)
-			norm := NormalizeRMS(pcm)
-			spec := ExtractTemporalTimbreSpec(norm, RenderSampleRate)
-			dist := TemporalTimbreDistance(targetSpec, spec)
-			c.Scores[ScoreTemporal] = dist
-			insertIntoCohort(cohort.Full[:], &cohort.FullN, *c, ScoreTemporal)
-		}
-	}
+	eval.ScoreViews(ctx, topN)
+	sort.SliceStable(topN, func(i, j int) bool {
+		return topN[i].Fitness < topN[j].Fitness
+	})
+	best = *topN[0]
 
 	timbralTop5 := make([]*Candidate, 0, cohort.TimbralN)
 	for i := 0; i < cohort.TimbralN; i++ {

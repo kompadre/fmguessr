@@ -17,10 +17,6 @@ func (s *ClassifierStep) Run(ctx context.Context, in MatcherInput) MatcherResult
 	if cfg.ClassifierPath == "" {
 		return result
 	}
-	rawTargetRMS := in.Features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
-	}
 
 	classifier, clsErr := NewPatchClassifier(cfg.ClassifierPath)
 	if clsErr != nil {
@@ -59,7 +55,7 @@ func (s *ClassifierStep) Run(ctx context.Context, in MatcherInput) MatcherResult
 		candNormed := NormalizeRMS(candTrimmed)
 		candParams := candidateToParams53(cand)
 		combinedDist := CombinedDistance(target, candNormed, RenderSampleRate, refParams, candParams)
-		fullDist := evaluateSingleCandidate(ctx, cand, target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur, in.TargetMel)
+		fullDist := in.Eval.Fitness(ctx, cand)
 		cand.Fitness = fullDist
 		classifierCandidates = append(classifierCandidates, cand)
 		classifierAlgoMap[cand.Algorithm] = len(classifierCandidates) - 1

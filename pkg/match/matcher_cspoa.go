@@ -12,15 +12,9 @@ func (s *CSPOAStep) Name() string { return "CSPOAStep" }
 func (s *CSPOAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	result := MatcherResult{}
 	cfg := in.Config
-	target := in.Target
-	features := in.Features
 
 	if !cfg.CSPOA.Enabled {
 		return result
-	}
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
 	}
 	cspoaCB := in.Codebook
 	if cspoaCB == nil {
@@ -36,7 +30,7 @@ func (s *CSPOAStep) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	deltaLib := BuildDeltaLibrary(cspoaCB)
 	cspoaResults := RunCSPOA(
 		ctx,
-		target, rawTargetRMS, cfg.MIDINote, cfg.RenderDur,
+		in.Eval,
 		deltaLib, opCache, bestCodebookCand, cfg.CSPOA,
 		func(s string) { if cfg.Verbose { fmt.Println(s) } },
 	)

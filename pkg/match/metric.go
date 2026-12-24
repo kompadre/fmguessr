@@ -146,7 +146,11 @@ func SustainSpectralDistance(target, candidate []float64, sampleRate int) float6
 func CosineTimbreDistance(target, candidate []float64, sampleRate int) float64 {
 	targetSpec := ExtractTimbreWindow(target, sampleRate)
 	candidateSpec := ExtractTimbreWindow(candidate, sampleRate)
+	return cosineSpecDistance(targetSpec, candidateSpec)
+}
 
+// cosineSpecDistance is the cosine distance between two static timbre spectra.
+func cosineSpecDistance(targetSpec, candidateSpec [TimbreSpecBins]float64) float64 {
 	var dotProduct, normA, normB float64
 	for i := 0; i < TimbreSpecBins; i++ {
 		dotProduct += targetSpec[i] * candidateSpec[i]

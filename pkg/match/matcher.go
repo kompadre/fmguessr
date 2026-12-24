@@ -3,9 +3,6 @@ package match
 import (
 	"context"
 	"fmt"
-	"math"
-	"runtime"
-	"sync"
 	"time"
 )
 
@@ -167,7 +164,11 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		printFeatures(features)
 	}
 
-	cachedTargetMel := ComputeTargetMel(target, RenderSampleRate)
+	targetRMS := features.TargetRMS
+	if targetRMS <= 0 {
+		targetRMS = CalcRMS(target)
+	}
+	eval := NewEvaluator(target, targetRMS, cfg.MIDINote, cfg.RenderDur)
 
 	ctx := cfg.Ctx
 	if ctx == nil {
@@ -208,7 +209,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 			Target:    target,
 			Features:  features,
 			Config:    cfg,
-			TargetMel: cachedTargetMel,
+			Eval:      eval,
 			Cohort:    &cohort,
 			Pool:      &pool,
 			Codebook:  cb,
@@ -225,7 +226,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 			continue
 		}
 
-		cohort.Reconcile(result.Cohort)
+		cohort.Reconcile(scoreCohort(ctx, eval, result.Cohort))
 
 		if result.EarlyReturn {
 			if cfg.Verbose {
@@ -235,7 +236,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		}
 	}
 
-	result := finalize(ctx, &cohort, &pool, &state, target, features, cachedTargetMel, cfg)
+	result := finalize(ctx, &cohort, &pool, &state, eval, cfg)
 	result.Renders = int(meter.used.Load())
 	return result
 }
@@ -263,63 +264,6 @@ func checkExactMatch(islandGAs []*GA) bool {
 		}
 	}
 	return false
-}
-
-// evaluateBatchParallel evaluates candidates concurrently across CPU cores using a multi-threaded worker pool.
-func evaluateBatchParallel(ctx context.Context, candidates []*Candidate, target []float64, note uint8, dur time.Duration, rawTargetRMS float64, targetMel *PrecomputedTargetMel) ([]float64, []TargetFeatures) {
-	n := len(candidates)
-	results := make([]float64, n)
-	features := make([]TargetFeatures, n)
-
-	if !reserveRenders(ctx, n) {
-		for i := range results {
-			results[i] = math.MaxFloat64
-		}
-		return results, features
-	}
-
-	if targetMel == nil {
-		targetMel = ComputeTargetMel(target, RenderSampleRate)
-	}
-
-	numWorkers := runtime.GOMAXPROCS(0)
-	if numWorkers < 1 {
-		numWorkers = 1
-	}
-
-	taskChan := make(chan int, n)
-	for i := 0; i < n; i++ {
-		taskChan <- i
-	}
-	close(taskChan)
-
-	var wg sync.WaitGroup
-	for w := 0; w < numWorkers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for idx := range taskChan {
-				select {
-				case <-ctx.Done():
-					results[idx] = math.MaxFloat64
-					continue
-				default:
-				}
-				candAudio := RenderCandidate(candidates[idx], note, dur)
-				trimmed := TrimOrPad(candAudio, len(target))
-				rawCandRMS, candidate := CalcRMSAndNormalize(0.1, trimmed)
-				dist := MelCosineDistanceCached(targetMel, candidate, RenderSampleRate)
-				if rawTargetRMS > 1e-4 {
-					dist += CalcDBPenalty(rawCandRMS, rawTargetRMS)
-				}
-				results[idx] = dist
-				features[idx] = ExtractBrightness(candidate, RenderSampleRate)
-			}
-		}()
-	}
-	wg.Wait()
-
-	return results, features
 }
 
 func printFeatures(f TargetFeatures) {

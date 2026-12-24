@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"time"
 )
 
 // CSPOAConfig configures the Codebook-Seeded Progressive Operator Attachment.
@@ -72,10 +71,7 @@ type knobProgress struct {
 // seedCandidate is the best codebook match used to initialize operator parameters.
 func RunCSPOA(
 	ctx context.Context,
-	target []float64,
-	targetRMS float64,
-	note uint8,
-	dur time.Duration,
+	eval *Evaluator,
 	deltaLib *DeltaLibrary,
 	cache *OperatorCache,
 	seedCandidate *Candidate,
@@ -128,7 +124,7 @@ func RunCSPOA(
 			state.algorithm+1, len(state.activeOps), state.candidate.Ops[5].OutputLevel))
 	} else {
 		// No codebook: start from InitVoice with dominant frequency
-		dominantFreq := detectDominantFrequency(target)
+		dominantFreq := detectDominantFrequency(eval.Target)
 		freqCoarseSeed := freqToCoarse(dominantFreq)
 		logFn(fmt.Sprintf("[CSPOA] No seed candidate, dominant freq: %.1f Hz -> FreqCoarse: %d", dominantFreq, freqCoarseSeed))
 
@@ -142,7 +138,7 @@ func RunCSPOA(
 	}
 
 	// Evaluate initial state
-	state.distance = evalCandidate(ctx, state.candidate, target, targetRMS, note, dur, nil)
+	state.distance = eval.Fitness(ctx, state.candidate)
 
 	// All candidates pool for top-K tracking
 	type scored struct {
@@ -195,7 +191,7 @@ cspoaLoop:
 			turns = turns[:remaining]
 		}
 
-		fits, _ := evaluateBatchParallel(ctx, cands, target, note, dur, targetRMS, nil)
+		fits, _ := eval.FitnessBatch(ctx, cands)
 		renderCount += len(cands)
 
 		// Assign distances back to turns
@@ -526,25 +522,6 @@ func defaultOpParams(role string, freqCoarse uint8) OpParams {
 		Level3:      60,
 		Rate4:       40,
 	}
-}
-
-// evalCandidate renders a candidate and returns its spectral distance.
-func evalCandidate(ctx context.Context, c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
-	countRenders(ctx, 1)
-	audio := RenderCandidate(c, note, dur)
-	trimmed := TrimOrPad(audio, len(target))
-	rawRMS := CalcRMS(trimmed)
-	normed := NormalizeRMS(trimmed)
-	var dist float64
-	if targetMel != nil {
-		dist = MelCosineDistanceCached(targetMel, normed, RenderSampleRate)
-	} else {
-		dist = MelCosineDistance(target, normed, RenderSampleRate)
-	}
-	if targetRMS > 1e-4 {
-		dist += CalcDBPenalty(rawRMS, targetRMS)
-	}
-	return dist
 }
 
 // turnDescription returns a human-readable description of a turn.

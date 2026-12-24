@@ -157,37 +157,6 @@ func prepareCandidate(bc *beamCandidate, algo uint8, newOpIdx int, params OpPara
 	return *cand
 }
 
-// evaluateSingleCandidate renders one candidate and returns its spectral distance.
-func evaluateSingleCandidate(ctx context.Context, c *Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration, targetMel *PrecomputedTargetMel) float64 {
-	countRenders(ctx, 1)
-	audio := RenderCandidate(c, note, dur)
-	trimmed := TrimOrPad(audio, len(target))
-	rawRMS := CalcRMS(trimmed)
-	normed := NormalizeRMS(trimmed)
-	var dist float64
-	if targetMel != nil {
-		dist = MelCosineDistanceCached(targetMel, normed, RenderSampleRate)
-	} else {
-		dist = MelCosineDistance(target, normed, RenderSampleRate)
-	}
-	if targetRMS > 1e-4 {
-		dist += CalcDBPenalty(rawRMS, targetRMS)
-	}
-	return dist
-}
-
-// evaluateBatch renders a slice of candidates in parallel and returns distances.
-func evaluateBatch(ctx context.Context, candidates []*Candidate, target []float64, targetRMS float64, note uint8, dur time.Duration) []float64 {
-	n := len(candidates)
-	if n == 0 {
-		return nil
-	}
-
-	// Use the existing parallel infrastructure
-	dists, _ := evaluateBatchParallel(ctx, candidates, target, note, dur, targetRMS, nil)
-	return dists
-}
-
 // RunConstructiveBeam builds a DX7 patch incrementally, one operator at a time,
 // recording the full trace of how each operator was added.
 // If cb is non-nil, uses codebook entries for diverse exploration after each step.
@@ -195,10 +164,7 @@ func evaluateBatch(ctx context.Context, candidates []*Candidate, target []float6
 // timbreCB enables Tier 1 metadata pre-filtering (zero-render).
 func RunConstructiveBeam(
 	ctx context.Context,
-	target []float64,
-	targetRMS float64,
-	note uint8,
-	dur time.Duration,
+	eval *Evaluator,
 	cache *OperatorCache,
 	cb *Codebook,
 	timbreCB *TimbreCodebook,
@@ -261,7 +227,7 @@ func RunConstructiveBeam(
 	if len(step1Candidates) > maxRenders {
 		step1Candidates = step1Candidates[:maxRenders]
 	}
-	dists := evaluateBatch(ctx, step1Candidates, target, targetRMS, note, dur)
+	dists, _ := eval.FitnessBatch(ctx, step1Candidates)
 	renderCount += len(step1Candidates)
 
 	// Sort by distance, keep top beamWidth
@@ -392,7 +358,7 @@ beamLoop:
 		for i := range allCandidates {
 			batch[i] = &allCandidates[i].bc.candidate
 		}
-		dists := evaluateBatch(ctx, batch, target, targetRMS, note, dur)
+		dists, _ := eval.FitnessBatch(ctx, batch)
 		renderCount += len(batch)
 
 		// Assign distances back
@@ -423,7 +389,7 @@ beamLoop:
 				}
 			}
 
-			cbCandidates := exploreCodebookForStep(ctx, tempBeam, cb, timbreCB, newOpIdx, target, targetRMS, targetPeak, targetCachedSTFT, note, dur, remainingRenders)
+			cbCandidates := exploreCodebookForStep(ctx, tempBeam, cb, timbreCB, newOpIdx, eval, targetPeak, targetCachedSTFT, remainingRenders)
 			renderCount += len(cbCandidates)
 
 			// Merge codebook candidates into the pool
@@ -557,12 +523,9 @@ func exploreCodebookForStep(
 	cb *Codebook,
 	timbreCB *TimbreCodebook,
 	newOpIdx int,
-	target []float64,
-	targetRMS float64,
+	eval *Evaluator,
 	targetPeak PeakShape,
 	targetCachedSTFT *PrecomputedTargetSTFT,
-	note uint8,
-	dur time.Duration,
 	remainingRenders int,
 ) []beamCandidate {
 	if remainingRenders <= 0 {
@@ -661,8 +624,8 @@ func exploreCodebookForStep(
 
 	// Extract target's peak window once
 	var targetPeakWindow []float64
-	if targetCachedSTFT != nil && len(target) > 0 {
-		_, peakSample := ExtractTimbreWindowWithPeak(target, RenderSampleRate)
+	if targetCachedSTFT != nil && len(eval.Target) > 0 {
+		_, peakSample := ExtractTimbreWindowWithPeak(eval.Target, RenderSampleRate)
 		// Extract 50ms centered on peak
 		halfWin := peakWindowSamples / 2
 		winStart := peakSample - halfWin
@@ -670,14 +633,14 @@ func exploreCodebookForStep(
 			winStart = 0
 		}
 		winEnd := winStart + peakWindowSamples
-		if winEnd > len(target) {
-			winEnd = len(target)
+		if winEnd > len(eval.Target) {
+			winEnd = len(eval.Target)
 			winStart = winEnd - peakWindowSamples
 			if winStart < 0 {
 				winStart = 0
 			}
 		}
-		targetPeakWindow = target[winStart:winEnd]
+		targetPeakWindow = eval.Target[winStart:winEnd]
 	}
 
 	type tier2Candidate struct {
@@ -738,7 +701,7 @@ func exploreCodebookForStep(
 
 		// Render all Tier 2 candidates in parallel (short 300ms renders)
 		countRenders(ctx, len(tier2Cands))
-		tier2Renders := RenderCandidatesParallel(tier2Cands, note, tier2RenderDur)
+		tier2Renders := RenderCandidatesParallel(tier2Cands, eval.Note, tier2RenderDur)
 
 		// Compare each rendered burst's peak window to target peak window
 		for i, audio := range tier2Renders {
@@ -855,7 +818,7 @@ func exploreCodebookForStep(
 			batch[i] = cand
 		}
 
-		dists := evaluateBatch(ctx, batch, target, targetRMS, note, dur)
+		dists, _ := eval.FitnessBatch(ctx, batch)
 
 		var results []beamCandidate
 		for i, t1 := range tier1 {
@@ -889,7 +852,7 @@ func exploreCodebookForStep(
 	for i, t2 := range tier2 {
 		fullBatch[i] = &t2.bc.candidate
 	}
-	fullDists := evaluateBatch(ctx, fullBatch, target, targetRMS, note, dur)
+	fullDists, _ := eval.FitnessBatch(ctx, fullBatch)
 
 	var results []beamCandidate
 	for i := range tier2 {

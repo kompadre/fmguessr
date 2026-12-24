@@ -12,17 +12,13 @@ import (
 
 type LiveOptimizer struct {
 	currentPatch *Candidate
-	targetNorm   []float64
-	rawTargetRMS float64
-	note         uint8
-	dur          time.Duration
+	eval         *Evaluator
 	bestDist     float64
 	bestPatch    *Candidate
 	maxIter      int
 	verbose      bool
 	accelCache   map[string][]int
 	ctx          context.Context
-	targetMel    *PrecomputedTargetMel
 	rng          *rand.Rand
 }
 
@@ -87,7 +83,6 @@ func buildKnobs(includePitch bool) []KnobDef {
 
 func NewLiveOptimizer(ctx context.Context, target []float64, initial *Candidate, maxIter int, verbose bool, note uint8, dur time.Duration, rawTargetRMS ...float64) *LiveOptimizer {
 	targetNorm := NormalizeRMS(target)
-	optDur := dur
 	targetRMS := 0.0
 	if len(rawTargetRMS) > 0 {
 		if rawTargetRMS[0] > 0 {
@@ -97,12 +92,13 @@ func NewLiveOptimizer(ctx context.Context, target []float64, initial *Candidate,
 		targetRMS = CalcRMS(target)
 	}
 
+	return newLiveOptimizer(ctx, NewEvaluator(targetNorm, targetRMS, note, dur), initial, maxIter, verbose)
+}
+
+func newLiveOptimizer(ctx context.Context, eval *Evaluator, initial *Candidate, maxIter int, verbose bool) *LiveOptimizer {
 	return &LiveOptimizer{
 		currentPatch: initial.Copy(),
-		targetNorm:   targetNorm,
-		rawTargetRMS: targetRMS,
-		note:         note,
-		dur:          optDur,
+		eval:         eval,
 		bestDist:     math.MaxFloat64,
 		bestPatch:    initial.Copy(),
 		maxIter:      maxIter,
@@ -116,12 +112,6 @@ func NewLiveOptimizer(ctx context.Context, target []float64, initial *Candidate,
 // WithRNG sets the random stream used for cross-trough and mini-GA exploration.
 func (lo *LiveOptimizer) WithRNG(rng *rand.Rand) *LiveOptimizer {
 	lo.rng = rng
-	return lo
-}
-
-// WithTargetMel sets the cached target mel spectrogram for faster distance evaluation.
-func (lo *LiveOptimizer) WithTargetMel(tm *PrecomputedTargetMel) *LiveOptimizer {
-	lo.targetMel = tm
 	return lo
 }
 
@@ -146,24 +136,6 @@ func (lo *LiveOptimizer) GeneratePermutationCandidate(rng *rand.Rand, algo uint8
 		}
 	}
 	return c
-}
-
-func (lo *LiveOptimizer) measureDeterministic(patch *Candidate) float64 {
-	countRenders(lo.ctx, 1)
-	candAudio := RenderCandidate(patch, lo.note, lo.dur)
-	trimmed := TrimOrPad(candAudio, len(lo.targetNorm))
-	rawCandRMS := CalcRMS(trimmed)
-	candidate := NormalizeRMS(trimmed)
-	var dist float64
-	if lo.targetMel != nil {
-		dist = MelCosineDistanceCached(lo.targetMel, candidate, RenderSampleRate)
-	} else {
-		dist = MelCosineDistance(lo.targetNorm, candidate, RenderSampleRate)
-	}
-	if lo.rawTargetRMS > 1e-4 {
-		dist += CalcDBPenalty(rawCandRMS, lo.rawTargetRMS)
-	}
-	return dist
 }
 
 type candidateMeta struct {
@@ -456,7 +428,7 @@ func generateBatch(base *Candidate, knobs []KnobDef, fine bool) ([]*Candidate, [
 func (lo *LiveOptimizer) Run() *Candidate {
 	knobs := buildKnobs(true)
 
-	initialDist := lo.measureDeterministic(lo.currentPatch)
+	initialDist := lo.eval.Fitness(lo.ctx, lo.currentPatch)
 	lo.bestDist = initialDist
 	lo.bestPatch = lo.currentPatch.Copy()
 
@@ -487,7 +459,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 		}
 	} else {
 		pianoPatch := DecodeVoicePatch(epiano)
-		pianoDist := lo.measureDeterministic(pianoPatch)
+		pianoDist := lo.eval.Fitness(lo.ctx, pianoPatch)
 		seedDefs = []seedDef{
 			{patch: lo.currentPatch.Copy(), name: "Candidate"},
 			{patch: SineBase(), name: "Sine"},
@@ -510,7 +482,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 
 	// 1. Initial 32-Algorithm Sweep for each pure waveform seed to discover top algorithm topologies
 	for sIdx, sd := range seedDefs {
-		seedDist := lo.measureDeterministic(sd.patch)
+		seedDist := lo.eval.Fitness(lo.ctx, sd.patch)
 		// Skip non-candidate seed if current best candidate is already significantly better
 		if sIdx > 0 && seedDist >= lo.bestDist+0.25 {
 			if lo.verbose {
@@ -526,7 +498,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			algoCands[a] = c
 		}
 
-		fits, _ := evaluateBatchParallel(lo.ctx, algoCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+		fits, _ := lo.eval.FitnessBatch(lo.ctx, algoCands)
 
 		type algoEntry struct {
 			cand *Candidate
@@ -556,7 +528,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 	// 2. Multi-Algorithm Branch Optimization
 	for _, seed := range seeds {
 		curPatch := seed.patch.Copy()
-		curDist := lo.measureDeterministic(curPatch)
+		curDist := lo.eval.Fitness(lo.ctx, curPatch)
 
 		// Per-branch local acceleration cache
 		accelCache := make(map[string][]int)
@@ -600,7 +572,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			// A. Acceleration Trough Probe Pass (ultra-fast leaps to cached 2nd-derivative troughs)
 			probeCands, probeMeta := generateProbeBatch(curPatch, knobs, accelCache)
 			if len(probeCands) > 0 {
-				fits, _ := evaluateBatchParallel(lo.ctx, probeCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+				fits, _ := lo.eval.FitnessBatch(lo.ctx, probeCands)
 
 				bestIdx := -1
 				bestFit := curDist
@@ -633,7 +605,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			// B. Coarse pass (1D single knob sweeps + Multi-Knob Coordinate Vector & Coupled Operator Sweeps)
 			coarseCands, coarseMeta := generateBatch(curPatch, knobs, false)
 			if len(coarseCands) > 0 {
-				fits, _ := evaluateBatchParallel(lo.ctx, coarseCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+				fits, _ := lo.eval.FitnessBatch(lo.ctx, coarseCands)
 
 				bestIdx := -1
 				bestFit := curDist
@@ -677,7 +649,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 
 				numSingleKnob := len(coarseCands)
 				if len(multiCands) > 0 {
-					mFits, _ := evaluateBatchParallel(lo.ctx, multiCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+					mFits, _ := lo.eval.FitnessBatch(lo.ctx, multiCands)
 					for i, mf := range mFits {
 						if mf < bestFit {
 							bestFit = mf
@@ -716,7 +688,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			// C. Fine pass
 			fineCands, fineMeta := generateBatch(curPatch, knobs, true)
 			if len(fineCands) > 0 {
-				fineFits, _ := evaluateBatchParallel(lo.ctx, fineCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+				fineFits, _ := lo.eval.FitnessBatch(lo.ctx, fineCands)
 
 				fineBestIdx := -1
 				fineBestFit := curDist
@@ -760,7 +732,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 
 				numSingleFine := len(fineCands)
 				if len(fineMultiCands) > 0 {
-					fmFits, _ := evaluateBatchParallel(lo.ctx, fineMultiCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+					fmFits, _ := lo.eval.FitnessBatch(lo.ctx, fineMultiCands)
 					for i, fmf := range fmFits {
 						if fmf < fineBestFit {
 							fineBestFit = fmf
@@ -799,7 +771,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 				algoCands[a] = c
 			}
 
-			algoFits, _ := evaluateBatchParallel(lo.ctx, algoCands, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, nil)
+			algoFits, _ := lo.eval.FitnessBatch(lo.ctx, algoCands)
 
 			algoBestIdx := -1
 			algoBestFit := curDist
@@ -832,7 +804,7 @@ func (lo *LiveOptimizer) Run() *Candidate {
 			}
 
 			// E. Operator Block Mini-GA Crossbreeding on Plateau
-			miniGABest := RunOperatorMiniGA(lo.ctx, lo.rng, []*Candidate{curPatch, lo.bestPatch, SineBase(), SquareBase(), SawtoothBase(), TriangleBase()}, lo.targetNorm, lo.note, lo.dur, lo.rawTargetRMS, 10, 16, lo.verbose)
+			miniGABest := RunOperatorMiniGA(lo.ctx, lo.rng, lo.eval, []*Candidate{curPatch, lo.bestPatch, SineBase(), SquareBase(), SawtoothBase(), TriangleBase()}, 10, 16, lo.verbose)
 			if miniGABest != nil && (curDist-miniGABest.Fitness) > 1e-4 {
 				prevDist := curDist
 				curDist = miniGABest.Fitness

@@ -2,6 +2,7 @@ package match
 
 import (
 	"math"
+	"sort"
 )
 
 const (
@@ -117,11 +118,7 @@ func findEnvelopePeaks(mag []float64, sampleRate, fftSize, maxPeaks int) []Forma
 	// Noise floor (median)
 	sorted := make([]float64, n)
 	copy(sorted, mag)
-	for i := 1; i < n; i++ {
-		for j := i; j > 0 && sorted[j] < sorted[j-1]; j-- {
-			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
-		}
-	}
+	sort.Float64s(sorted)
 	noiseFloor := sorted[n/2]
 	threshold := noiseFloor * 3.0
 

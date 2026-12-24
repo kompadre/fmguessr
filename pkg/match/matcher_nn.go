@@ -14,14 +14,9 @@ func (s *NNPredict) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	result := MatcherResult{}
 	cfg := in.Config
 	target := in.Target
-	features := in.Features
 
 	if len(cfg.ModelData) == 0 && cfg.ModelPath == "" {
 		return result
-	}
-	rawTargetRMS := features.TargetRMS
-	if rawTargetRMS <= 0 {
-		rawTargetRMS = CalcRMS(target)
 	}
 	timbreSpec := ExtractTimbreWindow(target, RenderSampleRate)
 
@@ -64,7 +59,7 @@ func (s *NNPredict) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		} else if in.Codebook != nil {
 			cand = AttachNearestRawBase(cand, in.Codebook)
 		}
-		fits, _ := evaluateBatchParallel(ctx, []*Candidate{cand}, target, cfg.MIDINote, cfg.RenderDur, rawTargetRMS, in.TargetMel)
+		fits, _ := in.Eval.FitnessBatch(ctx, []*Candidate{cand})
 		cand.Fitness = fits[0]
 		scores = append(scores, algoScore{algo, fits[0], cand})
 	}
