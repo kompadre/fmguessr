@@ -56,3 +56,25 @@ func TestLoadWavResamplesToRenderRate(t *testing.T) {
 		t.Errorf("1s of 48 kHz audio became %d samples", len(samples))
 	}
 }
+
+func TestTrimLeadingSilence(t *testing.T) {
+	tone := testTone(220, RenderSampleRate, RenderSampleRate/2)
+	late := make([]float64, RenderSampleRate/2, RenderSampleRate)
+	for i := range late {
+		late[i] = 0.002 * math.Sin(float64(i*i)) // faint room noise, 47 dB below the tone
+	}
+	if got := len(TrimLeadingSilence(append(late, tone...), RenderSampleRate)) - len(tone); got < RenderSampleRate/25 || got > RenderSampleRate*6/100 {
+		t.Errorf("0.5s of leading noise: %d extra samples kept, want 40-60ms", got)
+	}
+	if got := len(TrimLeadingSilence(tone, RenderSampleRate)); got != len(tone) {
+		t.Errorf("sound starting at once lost %d samples", len(tone)-got)
+	}
+	short := append(make([]float64, RenderSampleRate*6/100), tone...)
+	if got := len(TrimLeadingSilence(short, RenderSampleRate)); got != len(short) {
+		t.Errorf("60ms lead-in lost %d samples, want it left alone", len(short)-got)
+	}
+	silence := make([]float64, 4410)
+	if got := len(TrimLeadingSilence(silence, RenderSampleRate)); got != len(silence) {
+		t.Error("pure silence must be left alone")
+	}
+}

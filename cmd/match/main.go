@@ -90,6 +90,11 @@ func main() {
 	fmt.Printf("  Sample rate: %d Hz, Samples: %d (%.2fs)\n",
 		sampleRate, len(target), float64(len(target))/float64(sampleRate))
 
+	if trimmed := match.TrimLeadingSilence(target, sampleRate); len(trimmed) < len(target) {
+		fmt.Printf("  Skipped %.2fs of leading silence\n", float64(len(target)-len(trimmed))/float64(sampleRate))
+		target = trimmed
+	}
+
 	// Truncate target WAV to requested duration (max 3 seconds)
 	maxTargetSamples := int(float64(sampleRate) * duration.Seconds())
 	if len(target) > maxTargetSamples {

@@ -109,6 +109,36 @@ func SaveWav(path string, samples []float64, sampleRate int) error {
 	return nil
 }
 
+// TrimLeadingSilence drops everything before the sound starts. Candidates sound from their first
+// sample, so a target that starts late would be compared against misaligned audio.
+// A short lead-in stays, and sounds that start within 100 ms are left alone: cutting closer
+// gave measurably worse matches.
+func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
+	// -34 dB below the loudest frame: above room noise, below a soft attack.
+	const threshold = 0.02
+	leadIn := sampleRate / 20 // 50 ms
+	frame := sampleRate / 200 // 5 ms
+	if frame < 1 || len(samples) < 2*frame {
+		return samples
+	}
+	loudest := 0.0
+	for i := 0; i+frame <= len(samples); i += frame {
+		loudest = math.Max(loudest, CalcRMS(samples[i:i+frame]))
+	}
+	if loudest < 1e-5 {
+		return samples
+	}
+	for i := 0; i+frame <= len(samples); i += frame {
+		if CalcRMS(samples[i:i+frame]) >= threshold*loudest {
+			if i <= 2*leadIn {
+				return samples
+			}
+			return samples[i-leadIn:]
+		}
+	}
+	return samples
+}
+
 // TrimOrPad trims or zero-pads samples to exactly targetLen.
 func TrimOrPad(samples []float64, targetLen int) []float64 {
 	out := make([]float64, targetLen)

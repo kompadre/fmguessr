@@ -192,7 +192,7 @@ func (s *Server) processJob(job *Job) {
 
 	// Truncate PCM audio to max 4.0 seconds
 	maxSamples := int(4.0 * float64(job.sampleRate))
-	targetSamples := job.audioSamples
+	targetSamples := match.TrimLeadingSilence(job.audioSamples, job.sampleRate)
 	if len(targetSamples) > maxSamples {
 		targetSamples = targetSamples[:maxSamples]
 	}
