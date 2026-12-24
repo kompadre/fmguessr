@@ -142,15 +142,16 @@ See [API.md in openpatches](https://github.com/kompadre/openpatches/blob/main/AP
 
 ```
 target.wav
-  ├─→ Matcher Pipeline (8 steps, each reconciled into ResultsCohort):
+  ├─→ Matcher Pipeline (9 steps, each reconciled into ResultsCohort):
   │     1. CodebookSearch    — dual KNN (fingerprint + timbre)
-  │     2. NNPredict         — MLP probe predictor
-  │     3. NNRefine          — LiveOptimizer + DiffOptimizer on best NN
-  │     4. BeamSearch        — constructive operator-by-operator
-  │     5. CSPOAStep         — progressive operator attachment
-  │     6. ClassifierStep    — ONNX CNN (can early-return on conf ≥ 0.99)
-  │     7. GAStep            — 32-island niche → global convergence
-  │     8. HillClimbStep     — LiveOptimizer + DiffOptimizer on GA best
+  │     2. PairSearch        — up to three carrier+modulator pairs, fitted slice by slice
+  │     3. NNPredict         — MLP probe predictor
+  │     4. NNRefine          — LiveOptimizer + DiffOptimizer on best NN
+  │     5. BeamSearch        — constructive operator-by-operator
+  │     6. CSPOAStep         — progressive operator attachment
+  │     7. ClassifierStep    — ONNX CNN (can early-return on conf ≥ 0.99)
+  │     8. GAStep            — 32-island niche → global convergence
+  │     9. HillClimbStep     — random small groups of knobs on the best patch
   ├─→ Finalize: rescue → top-32 assembly → carrier calibration → temporal re-eval
   └─→ DX7 .syx export (top-32 candidates from diverse sources)
 ```

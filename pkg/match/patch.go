@@ -785,6 +785,12 @@ func (c *Candidate) CalibrateCarrierLevels(rawTargetRMS float64, note uint8, dur
 	if gainRatio > 1.05 {
 		dbBoost := 20.0 * math.Log10(gainRatio)
 		levelBoost := int(math.Round(dbBoost / 0.75))
+		// Raise all carriers alike: once one is at the maximum, more would change the balance.
+		for op := 0; op < 6; op++ {
+			if IsCarrier(c.Algorithm, op) {
+				levelBoost = min(levelBoost, 99-int(c.Ops[op].OutputLevel))
+			}
+		}
 		if levelBoost > 0 {
 			for op := 0; op < 6; op++ {
 				if IsCarrier(c.Algorithm, op) {

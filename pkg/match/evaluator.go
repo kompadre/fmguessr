@@ -18,7 +18,7 @@ type Evaluator struct {
 	Dur       time.Duration
 	Gate      time.Duration // Key release time for targets that end early (0 = held for Dur)
 
-	mel *PrecomputedTargetMel
+	sound *soundTarget
 
 	// Target side of the per-view scores, built on first use by ScoreViews.
 	viewsOnce sync.Once
@@ -32,7 +32,7 @@ func NewEvaluator(target []float64, targetRMS float64, note uint8, dur time.Dura
 		TargetRMS: targetRMS,
 		Note:      note,
 		Dur:       dur,
-		mel:       ComputeTargetMel(target, RenderSampleRate),
+		sound:     newSoundTarget(target, note),
 	}
 }
 
@@ -65,11 +65,12 @@ func (e *Evaluator) render(c *Candidate) (norm []float64, rawRMS float64) {
 	return norm, rawRMS
 }
 
-// fitness is the search objective: mel spectrogram distance plus a penalty for being too quiet.
+// fitness is the search objective: spectrum and loudness over time, plus a small penalty for
+// being much quieter than the target (a volume knob fixes that, a wrong sound it does not).
 func (e *Evaluator) fitness(norm []float64, rawRMS float64) float64 {
-	dist := MelCosineDistanceCached(e.mel, norm, RenderSampleRate)
+	dist := e.sound.distance(norm)
 	if e.TargetRMS > 1e-4 {
-		dist += CalcDBPenalty(rawRMS, e.TargetRMS)
+		dist += 0.05 * CalcDBPenalty(rawRMS, e.TargetRMS)
 	}
 	return dist
 }

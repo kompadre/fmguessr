@@ -6,6 +6,8 @@ import (
 	"math"
 )
 
+const climbRounds = 40
+
 type HillClimbStep struct{}
 
 func (s *HillClimbStep) Name() string { return "HillClimbStep" }
@@ -18,28 +20,12 @@ func (s *HillClimbStep) Run(ctx context.Context, in MatcherInput) MatcherResult 
 		return result
 	}
 
-	best := in.Cohort.Best
-	gaBestDist := best.Fitness
-
-	liveOpt := newLiveOptimizer(ctx, in.Eval, &best, 500, cfg.Verbose).WithRNG(newStreamRNG(cfg.Seed, s.Name()))
-	finalPatch := liveOpt.Run()
-	finalDist := liveOpt.bestDist
-
-	diffOpt := newDiffOptimizer(ctx, in.Eval, finalPatch, 5, cfg.Verbose)
-	diffPatch := diffOpt.RunAlternating(3)
-	if diffOpt.bestDist < finalDist {
-		finalPatch = diffPatch
-		finalDist = diffOpt.bestDist
-	}
-
+	best := groupClimb(ctx, in.Eval, &in.Cohort.Best, climbRounds, newStreamRNG(cfg.Seed, s.Name()))
 	if cfg.Verbose {
-		fmt.Printf("[%dms] Phase 3 final distance: %.6f (GA was: %.6f)\n", logMs(), finalDist, gaBestDist)
+		fmt.Printf("[%dms] Hill climb: %.6f (was %.6f)\n", logMs(), best.Fitness, in.Cohort.Best.Fitness)
 	}
-
-	finalDistBlended := in.Eval.Fitness(ctx, finalPatch)
-	if finalDistBlended < gaBestDist {
-		result.Cohort.Best = *finalPatch
-		result.Cohort.Best.Fitness = finalDistBlended
+	if best.Fitness < in.Cohort.Best.Fitness {
+		result.Cohort.Best = *best
 	}
 	return result
 }

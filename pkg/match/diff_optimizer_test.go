@@ -114,7 +114,7 @@ func TestDiffOptimizerAlternatingPasses(t *testing.T) {
 	seed.Ops[0].Rate1 = uint8(max(0, int(targetCand.Ops[0].Rate1)-25)) // Slow attack
 	seed.Ops[0].Level3 = uint8(max(0, int(targetCand.Ops[0].Level3)-30)) // Lower sustain
 
-	initDist := match.SpectralDistance(match.NormalizeRMS(targetPcm), match.NormalizeRMS(match.RenderCandidate(seed, 60, renderDur)))
+	initDist := match.NewEvaluator(match.NormalizeRMS(targetPcm), 0, 60, renderDur).Fitness(context.Background(), seed)
 	t.Logf("Initial dual-perturbed distance: %.6f", initDist)
 
 	diffOpt := match.NewDiffOptimizer(context.Background(), targetPcm, seed, 5, true, 60, renderDur)

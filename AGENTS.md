@@ -71,13 +71,14 @@ type Matcher interface {
 
 **Pipeline steps** (in order, each in its own `matcher_*.go` file):
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
-2. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
-3. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
-4. `BeamSearch` — constructive beam search, populates `State.BeamResult`
-5. `CSPOAStep` — progressive operator attachment
-6. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
-7. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
-8. `HillClimbStep` — LiveOptimizer + DiffOptimizer on GA best
+2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`)
+3. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
+4. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
+5. `BeamSearch` — constructive beam search, populates `State.BeamResult`
+6. `CSPOAStep` — progressive operator attachment
+7. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
+8. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
+9. `HillClimbStep` — `groupClimb`: changes random small groups of knobs on the best patch so far
 
 **Key types** (`matcher_types.go`):
 - `ResultsCohort` — Best + Timbral[5] + Full[5] (fixed-size arrays, zero-allocation)
@@ -115,7 +116,7 @@ type Matcher interface {
 - Pianoroll playback: `playNoteOnChannel(channel, midi)` via worklet `send_midi(0x90 | ch, ...)`. Channel = VoiceBank array index.
 
 **Distance metrics:**
-- Primary: `MelCosineDistanceCached` — cosine on 128×128 mel spectrogram (16384-dim).
+- Search score: `soundTarget.distance` (`sound_distance.go`) — weighted band spectra over time at the best matching level, plus the loudness error over time. `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
 
 **GA convergence:**
 - Absolute threshold (0.001), 5-gen patience, min 20 global gens.
