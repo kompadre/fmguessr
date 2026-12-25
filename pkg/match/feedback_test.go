@@ -71,3 +71,55 @@ func TestIsNoisy(t *testing.T) {
 		}
 	}
 }
+
+// Slow noise is chopped: it only sounds during part of each cycle. The carrier is high, so that
+// its own cycles are too short to count.
+func TestFastNoiseIsSmooth(t *testing.T) {
+	held := [8]uint8{99, 99, 99, 60, 99, 99, 99, 0}
+	// The strongest regular pulse of the highs at 10 to 70 per second, relative to their loudness.
+	chopped := func(voice []byte, note uint8) float64 {
+		audio := RenderCandidate(DecodeVoicePatch(voice), note, 2*time.Second)[RenderSampleRate/5:]
+		const step = RenderSampleRate / 1000
+		var loud []float64
+		mean := 0.0
+		for at := 1; at+step < len(audio); at += step {
+			energy := 0.0
+			for i := at; i < at+step; i++ {
+				d := audio[i] - audio[i-1]
+				energy += d * d
+			}
+			loud = append(loud, math.Sqrt(energy))
+			mean += math.Sqrt(energy)
+		}
+		strongest := 0.0
+		for rate := 10.0; rate <= 70; rate += 0.25 {
+			var re, im float64
+			for i, l := range loud {
+				sin, cos := math.Sincos(2 * math.Pi * rate * float64(i*step) / RenderSampleRate)
+				re, im = re+l*cos, im+l*sin
+			}
+			strongest = math.Max(strongest, 2*math.Hypot(re, im)/mean)
+		}
+		return strongest
+	}
+	for _, note := range []uint8{29, 41} {
+		voice := pairPatch([6]pairOp{{coarse: 0, level: 99, env: held}, {coarse: 12, level: 99, env: held}}, 7).Encode()
+		before := chopped(voice, note)
+		fast := fastNoise(voice, note)
+		if len(fast) == 0 {
+			t.Fatalf("note %d: nothing faster", note)
+		}
+		for _, v := range [][]byte{fast[0], fast[len(fast)/2], fast[len(fast)-1]} {
+			if after := chopped(v, note); after > before/2 {
+				t.Errorf("note %d: still chopped at ratio %d, %.2f -> %.2f", note, v[15]>>1, before, after)
+			}
+		}
+	}
+	stable := pairPatch([6]pairOp{{coarse: 1, level: 70, env: held}, {coarse: 1, level: 99, env: held}}, 6).Encode()
+	fast := pairPatch([6]pairOp{{coarse: 5, level: 99, env: held}, {coarse: 1, level: 99, env: held}}, 7).Encode()
+	for name, voice := range map[string][]byte{"stable": stable, "fast": fast} {
+		if len(fastNoise(voice, 41)) > 0 {
+			t.Errorf("%s feedback would be changed", name)
+		}
+	}
+}

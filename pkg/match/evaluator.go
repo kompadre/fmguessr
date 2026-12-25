@@ -22,6 +22,7 @@ type Evaluator struct {
 	sound *soundTarget
 	bend  *unbender // the target's pitch envelope; nil = steady pitch
 	clean bool      // the target has no noise, see steadyFeedback
+	fast  bool      // noise has to be fast enough to sound smooth, see fastNoise
 
 	// Target side of the per-view scores, built on first use by ScoreViews.
 	viewsOnce sync.Once
@@ -44,8 +45,15 @@ func NewEvaluator(target []float64, targetRMS float64, note uint8, dur time.Dura
 func (e *Evaluator) releasedAt(gate time.Duration) *Evaluator {
 	return &Evaluator{
 		Target: e.Target, TargetRMS: e.TargetRMS, Note: e.Note, Dur: e.Dur, Gate: gate, End: e.End,
-		sound: e.sound, bend: e.bend, clean: e.clean,
+		sound: e.sound, bend: e.bend, clean: e.clean, fast: e.fast,
 	}
+}
+
+// forFinish returns an evaluator for the same target that allows no chopped noise.
+func (e *Evaluator) forFinish() *Evaluator {
+	finish := e.releasedAt(e.Gate)
+	finish.fast = true
+	return finish
 }
 
 // hearsRelease tells whether the target still sounds after the key is let go.

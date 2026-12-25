@@ -28,19 +28,67 @@ const (
 	// By ear, viola (9 dB) and horn (9 dB) need unstable feedback, while a cello (19 dB) and a brass
 	// patch (22 dB) are better without.
 	noisyBelow = 14.0
+
+	// The noise only sounds during part of each cycle of op 6. Below about this many cycles per
+	// second the ear hears the single bursts, like a bit crusher or a helicopter.
+	slowestNoise = 200.0
 )
 
-// steadyFeedback lowers the feedback of a voice of pairs until it is stable at this note.
-func steadyFeedback(voice []byte, note uint8) {
-	if voice[110] != pairAlgorithm && voice[110] != twoPairsAlgorithm || voice[15]&1 != 0 { // other algorithm, or op 6 at a fixed pitch
-		return
+// fitFeedback keeps the feedback of op 6 from sounding broken: no noise if the target has none, and
+// in the end no chopped noise if it has.
+func (e *Evaluator) fitFeedback(voice []byte) {
+	if e.clean {
+		steadyFeedback(voice, e.Note)
+	} else if e.fast && isChopped(voice, e.Note) {
+		voice[15], voice[16] = slowestSmooth(e.Note)<<1, 0
+	}
+}
+
+// feedbackOp returns the pitch and the highest level of op 6 in a voice of pairs. ok is false for
+// other algorithms and if op 6 has a fixed pitch.
+func feedbackOp(voice []byte, note uint8) (hz, level float64, ok bool) {
+	if voice[110] != pairAlgorithm && voice[110] != twoPairsAlgorithm || voice[15]&1 != 0 {
+		return 0, 0, false
 	}
 	ratio := float64(voice[15] >> 1)
 	if ratio == 0 {
 		ratio = 0.5
 	}
-	hz := noteHz(note) * ratio * (1 + float64(voice[16])/100)
-	level := float64(voice[14]) - float64(99-max(voice[4], voice[5], voice[6], voice[7]))
+	hz = noteHz(note) * ratio * (1 + float64(voice[16])/100)
+	return hz, float64(voice[14]) - float64(99-max(voice[4], voice[5], voice[6], voice[7])), true
+}
+
+// isChopped tells whether op 6 makes noise, but too slowly.
+func isChopped(voice []byte, note uint8) bool {
+	hz, level, ok := feedbackOp(voice, note)
+	fb := voice[111] & 7
+	return ok && hz < slowestNoise && fb > 3 && level > unstableLevel(hz, fb)-feedbackMargin
+}
+
+// slowestSmooth is the lowest tuning at which noise sounds smooth.
+func slowestSmooth(note uint8) byte { return byte(min(31, math.Ceil(slowestNoise/noteHz(note)))) }
+
+// fastNoise returns the voice with every tuning of op 6 that makes smooth noise, or nothing if its
+// noise is not chopped.
+func fastNoise(voice []byte, note uint8) [][]byte {
+	if !isChopped(voice, note) {
+		return nil
+	}
+	var out [][]byte
+	for coarse := slowestSmooth(note); coarse <= 31 && float64(coarse) <= highestRatio(note); coarse++ {
+		v := append([]byte(nil), voice...)
+		v[15], v[16] = coarse<<1, 0
+		out = append(out, v)
+	}
+	return out
+}
+
+// steadyFeedback lowers the feedback of a voice of pairs until it is stable at this note.
+func steadyFeedback(voice []byte, note uint8) {
+	hz, level, ok := feedbackOp(voice, note)
+	if !ok {
+		return
+	}
 	for fb := voice[111] & 7; fb > 3 && level > unstableLevel(hz, fb)-feedbackMargin; fb-- {
 		voice[111]--
 	}

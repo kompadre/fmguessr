@@ -100,6 +100,7 @@ Chapter Eleven and a Half: The Isles
 
 By default none of the steps from the neural network to the hill climbing run any more. After the pairs and the movement comes the Isles step instead. A climb rarely leaves the kind of sound it starts with, so this one starts from up to eight kinds at once: the best patch so far, a copy with one pair doubled and slightly detuned, a sawtooth, a short bright burst, two lone sines tuned freely, other sets of pairs, and the nearest codebook patch. Each isle first climbs alone, so a promising newcomer is not thrown out for a bad first day. Then the worst drop out, from eight to four, to two, to one, and those that stay may take over an operator pair from any isle, even one that has sunk. The winner gets the long climb a finished patch needs. With the same number of renders, this beat all the older steps together on thirty-seven of forty benchmark sounds.
 
+Before the last long climb there is one more repair. The only noise a DX7 has comes from an operator with extreme feedback, and that noise sounds only during part of each cycle. If the operator runs slowly, at fifty cycles per second for example, you hear every burst on its own, like a bit crusher or a helicopter. So the isles let such noise help them find the way, and then replace it with the fast, smooth noise that fits best.
 
 Chapter Twelve: Finalize
 

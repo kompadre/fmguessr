@@ -71,9 +71,7 @@ func climbOn(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, siz
 				}
 				k.add(v, delta)
 			}
-			if eval.clean {
-				steadyFeedback(v, eval.Note)
-			}
+			eval.fitFeedback(v)
 			cands[i] = DecodeVoicePatch(v)
 		}
 		fits, _ := eval.FitnessBatch(ctx, cands)

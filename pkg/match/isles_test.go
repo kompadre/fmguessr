@@ -96,3 +96,26 @@ func TestIslesImproveAndRepeat(t *testing.T) {
 		first = voice
 	}
 }
+
+// The patch the isles start from makes slow, chopped noise, and so does the target.
+func TestIslesEndWithoutChoppedNoise(t *testing.T) {
+	const note = 41
+	decay := [8]uint8{99, 40, 45, 60, 99, 90, 0, 0}
+	voice := pairPatch([6]pairOp{{0, 99, decay}, {1, 99, decay}}, 7).Encode()
+	if !isChopped(voice, note) {
+		t.Fatal("the noise of the start is not chopped")
+	}
+	start := DecodeVoicePatch(voice)
+	in := isleInput(TrimOrPad(RenderCandidate(start, note, 2*time.Second), 2*RenderSampleRate), note, start)
+	in.Eval.clean = false
+	in.Cohort.Best.Fitness = 1 // so that the isles have to report something of their own
+	got := (&Isles{}).Run(context.Background(), in)
+	if isChopped(got.Cohort.Best.Encode(), note) {
+		t.Error("the best patch has chopped noise")
+	}
+	for _, c := range got.Cohort.Full[:got.Cohort.FullN] {
+		if isChopped(c.Encode(), note) {
+			t.Errorf("an alternative with %.4f has chopped noise", c.Fitness)
+		}
+	}
+}

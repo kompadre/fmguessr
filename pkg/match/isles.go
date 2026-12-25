@@ -53,6 +53,13 @@ func (s *Isles) Run(ctx context.Context, in MatcherInput) MatcherResult {
 				settlers[i] = tradePairs(ctx, in.Eval, settlers[i], all)
 			}
 		}
+		if stage == len(isleRounds)-1 {
+			// Slow noise finds the way to good patches, but it must not stay.
+			in.Eval = in.Eval.forFinish()
+			for i := range settlers {
+				settlers[i] = withFastNoise(ctx, in.Eval, settlers[i])
+			}
+		}
 		for i := range settlers {
 			settlers[i].best, settlers[i].size = climbOn(ctx, in.Eval, settlers[i].best, plan.rounds, settlers[i].size, rng)
 		}
@@ -70,6 +77,9 @@ func (s *Isles) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	others := append(append([]isle(nil), settlers...), all...)
 	sortIsles(others)
 	for _, i := range others {
+		if in.Eval.fast && !in.Eval.clean && isChopped(i.best.Encode(), in.Eval.Note) {
+			continue // it would win over the smooth version made from it
+		}
 		if n := &result.Cohort.FullN; *n < MaxCohortLen && i.best.Fitness < math.MaxFloat64 {
 			result.Cohort.Full[*n] = *i.best
 			*n++
@@ -92,9 +102,7 @@ func isleStarts(ctx context.Context, in MatcherInput) []isle {
 	settle := func(kind string, voices [][]byte) {
 		cands := make([]*Candidate, len(voices))
 		for i, v := range voices {
-			if eval.clean {
-				steadyFeedback(v, eval.Note)
-			}
+			eval.fitFeedback(v)
 			cands[i] = DecodeVoicePatch(v)
 		}
 		fits, _ := eval.FitnessBatch(ctx, cands)
@@ -291,6 +299,24 @@ func tuneFixed(op []byte, hz float64) {
 	op[16] = byte(math.Min(99, math.Round(100*(math.Log10(hz)-power))))
 }
 
+// withFastNoise replaces chopped noise by the smooth noise that fits best, even if that scores a
+// little worse: the score cannot hear the difference.
+func withFastNoise(ctx context.Context, eval *Evaluator, i isle) isle {
+	var cands []*Candidate
+	for _, v := range fastNoise(i.best.Encode(), eval.Note) {
+		cands = append(cands, DecodeVoicePatch(v))
+	}
+	fits, _ := eval.FitnessBatch(ctx, cands)
+	best := math.MaxFloat64
+	for k, f := range fits {
+		if f < best {
+			best = f
+			i = isle{i.kind + "+fast noise", cands[k], 1}
+		}
+	}
+	return i
+}
+
 // tradePairs replaces one pair of an isle with one of any other isle, if that helps.
 func tradePairs(ctx context.Context, eval *Evaluator, home isle, all []isle) isle {
 	base := home.best.Encode()
@@ -306,9 +332,7 @@ func tradePairs(ctx context.Context, eval *Evaluator, home isle, all []isle) isl
 			for q := 0; q < pairs[base[110]]; q++ {
 				v := append([]byte(nil), base...)
 				copy(voicePair(v, q), voicePair(theirs, p))
-				if eval.clean {
-					steadyFeedback(v, eval.Note)
-				}
+				eval.fitFeedback(v)
 				cands, from = append(cands, DecodeVoicePatch(v)), append(from, other.kind)
 			}
 		}

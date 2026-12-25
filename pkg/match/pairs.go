@@ -108,13 +108,10 @@ func (s *pairSearch) patch(pairs []pairFit) (*Candidate, []pairFit) {
 	return c, played
 }
 
-// tame keeps the feedback of op 6 stable if the target is clean.
+// tame keeps the feedback of op 6 from sounding broken.
 func (s *pairSearch) tame(c *Candidate) *Candidate {
-	if !s.eval.clean {
-		return c
-	}
 	voice := c.Encode()
-	steadyFeedback(voice, s.eval.Note)
+	s.eval.fitFeedback(voice)
 	return DecodeVoicePatch(voice)
 }
 
