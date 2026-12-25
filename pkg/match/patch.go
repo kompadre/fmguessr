@@ -250,20 +250,20 @@ func (c *Candidate) Encode() []byte {
 	patch[111] = (patch[111] & 0xF8) | (c.Feedback & 0x07) | 0x08
 
 	// Bytes 102-109: Pitch Envelope Generator (PR1..PR4, PL1..PL4)
-	pRate1 := c.PitchRate1
-	if pRate1 == 0 {
-		pRate1 = 99
+	// Zero fields mean "unset" (neutral), unless the base voice itself has zeros there.
+	if c.PitchRate1 != 0 {
+		patch[102] = c.PitchRate1
+	} else if patch[102] != 0 {
+		patch[102] = 99
 	}
-	pLvl1 := c.PitchLevel1
-	pLvl2 := c.PitchLevel2
-	if pLvl1 == 0 && pLvl2 == 0 {
-		pLvl1 = 50
-		pLvl2 = 50
+	pLvl1, pLvl2 := c.PitchLevel1, c.PitchLevel2
+	if pLvl1 == 0 && pLvl2 == 0 && (patch[106] != 0 || patch[107] != 0) {
+		pLvl1, pLvl2 = 50, 50
 	}
-	patch[102] = pRate1
-	patch[106] = pLvl1
-	patch[107] = pLvl2
-	patch[108] = pLvl2
+	if pLvl2 != patch[107] {
+		patch[108] = pLvl2 // hold the new pitch; otherwise keep the base voice's level 3
+	}
+	patch[106], patch[107] = pLvl1, pLvl2
 
 	return patch
 }

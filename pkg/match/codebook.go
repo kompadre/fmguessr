@@ -439,10 +439,13 @@ func IndexSysexBank(syxPath string, noteNum uint8, dur time.Duration) ([]Codeboo
 // DecodeVoicePatch unpacks a 128-byte DX7 raw voice patch into a Candidate struct.
 func DecodeVoicePatch(patch []byte) *Candidate {
 	c := &Candidate{
-		Algorithm: patch[110] & 0x1F,
-		Feedback:  patch[111] & 0x07,
-		Fitness:   math.MaxFloat64,
-		Scores:    nanScores(),
+		Algorithm:   patch[110] & 0x1F,
+		Feedback:    patch[111] & 0x07,
+		PitchRate1:  patch[102],
+		PitchLevel1: patch[106],
+		PitchLevel2: patch[107],
+		Fitness:     math.MaxFloat64,
+		Scores:      nanScores(),
 	}
 
 	if len(patch) >= 128 {
