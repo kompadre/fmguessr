@@ -181,22 +181,33 @@ func (v vibrato) voices(voice []byte) [][]byte {
 	return out
 }
 
-// tremoloVoices lets the LFO move the carriers (loudness), the modulators (brightness) or both,
-// at several depths and, unless the vibrato fixed it, starting points of the wave.
+// tremoloVoices lets the LFO move the carriers (loudness), some or all of the modulators (brightness,
+// like a filter that opens and closes) or everything, at several depths and, unless the vibrato fixed
+// it, starting points of the wave.
 func tremoloVoices(c *Candidate, rate float64, keepLFO bool) [][]byte {
-	const (
-		carriers = iota
-		modulators
-		all
-	)
 	waves := []uint8{lfoTriangle << 1, lfoTriangle<<1 | 1, lfoSine << 1, lfoSine<<1 | 1}
 	if keepLFO {
 		waves = waves[:1]
 	}
 	voice := c.Encode()
+	carriers, modulators := 0, 0 // sets of operators, one bit each
+	for op := 0; op < 6; op++ {
+		if voice[op*17+14] == 0 {
+			continue // silent
+		}
+		if IsCarrier(c.Algorithm, op) {
+			carriers |= 1 << op
+		} else {
+			modulators |= 1 << op
+		}
+	}
+	groups := []int{carriers, carriers | modulators}
+	for set := modulators; set > 0; set = (set - 1) & modulators {
+		groups = append(groups, set)
+	}
 	var out [][]byte
-	for who := carriers; who <= all; who++ {
-		for _, depth := range []uint8{20, 35, 50, 65, 80, 99} {
+	for _, moved := range groups {
+		for _, depth := range []uint8{14, 20, 27, 35, 50, 65, 80, 99} {
 			for _, wave := range waves {
 				b := append([]byte(nil), voice...)
 				if !keepLFO {
@@ -205,7 +216,7 @@ func tremoloVoices(c *Candidate, rate float64, keepLFO bool) [][]byte {
 				b[voiceAmpMod] = depth
 				for op := 0; op < 6; op++ {
 					b[op*17+13] &^= 3
-					if who == all || IsCarrier(c.Algorithm, op) == (who == carriers) {
+					if moved>>op&1 > 0 {
 						b[op*17+13] |= 3
 					}
 				}

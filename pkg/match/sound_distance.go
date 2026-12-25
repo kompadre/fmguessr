@@ -67,8 +67,32 @@ type soundTarget struct {
 	bands   soundBands
 	weights []float64   // per band
 	spec    [][]float64 // weighted
-	energy  float64     // sum of squares of spec
 	level   []float64
+
+	// What the ear gets of it, see heard.
+	hearing []float64   // sensitivity per band
+	loudest float64     // cell after sensitivity
+	rms     float64     // of all cells after sensitivity
+	heard   [][]float64 // compressed
+	energy  float64     // sum of squares of heard
+	flutter flutter
+}
+
+// faintest is what the ear still hears next to the loudest cell: -60 dB.
+const faintest = 1e-3
+
+// earSensitivity follows the A-weighting curve, at 70% of its depth in dB: sounds are played louder
+// than the quiet tones the curve was made for, and the ear is flatter there.
+func earSensitivity(hz float64) float64 {
+	f := hz * hz
+	a := 12194 * 12194 * f * f / ((f + 20.6*20.6) * math.Sqrt((f+107.7*107.7)*(f+737.9*737.9)) * (f + 12194*12194))
+	return math.Pow(1.2589*a, 0.7)
+}
+
+// compress turns a level relative to the loudest cell into something like loudness. The square
+// root keeps quiet parts audible: a partial 40 dB down still counts a tenth, not a hundredth.
+func compress(x float64) float64 {
+	return math.Sqrt(x+faintest) - math.Sqrt(faintest)
 }
 
 func newSoundTarget(target []float64, note uint8) *soundTarget {
@@ -94,26 +118,63 @@ func soundTargetFrom(bands soundBands, spec [][]float64, level []float64) *sound
 	for _, row := range s.spec {
 		for i := range row {
 			row[i] *= s.weights[i]
-			s.energy += row[i] * row[i]
 		}
 	}
+	s.listen()
 	return s
 }
 
-// distance is the relative spectral error over time at the best matching level, plus the mean
-// loudness error in units of 20 dB. 0 = identical; around 1 = nothing in common.
-func (s *soundTarget) distance(candidate []float64) float64 {
-	spec := s.bands.spectra(candidate)
-	var dot, energy float64
-	for t, row := range spec {
-		for i := range row {
-			row[i] *= s.weights[i]
-			dot += row[i] * s.spec[t][i]
-			energy += row[i] * row[i]
+func (s *soundTarget) listen() {
+	bin := float64(RenderSampleRate) / float64(s.bands.size)
+	s.hearing = make([]float64, len(s.weights))
+	for i := range s.hearing {
+		s.hearing[i] = earSensitivity(float64(s.bands.lo[i]+s.bands.hi[i]) / 2 * bin)
+	}
+	s.heard = make([][]float64, len(s.spec))
+	for t, row := range s.spec {
+		s.heard[t] = make([]float64, len(row))
+		for i, v := range row {
+			v *= s.hearing[i] / s.weights[i]
+			s.heard[t][i] = v
+			s.loudest = math.Max(s.loudest, v)
+			s.rms += v * v
 		}
 	}
-	if energy < 1e-12 || s.energy < 1e-12 {
+	s.rms = math.Sqrt(s.rms)
+	s.flutter = s.bands.flutterOf(s.heard)
+	for _, row := range s.heard {
+		for i, v := range row {
+			row[i] = compress(v / (s.loudest + 1e-12))
+			s.energy += row[i] * row[i]
+		}
+	}
+}
+
+// distance compares what the ear gets of both sounds over time, at equal overall level, plus
+// the mean loudness error in units of 20 dB and a little for the wrong flutter.
+// 0 = identical; around 1 = nothing in common.
+func (s *soundTarget) distance(candidate []float64) float64 {
+	spec := s.bands.spectra(candidate)
+	rms := 0.0
+	for _, row := range spec {
+		for i := range row {
+			row[i] *= s.hearing[i]
+			rms += row[i] * row[i]
+		}
+	}
+	rms = math.Sqrt(rms)
+	if rms < 1e-6 || s.energy < 1e-12 {
 		return 10
+	}
+	flutterErr := s.flutter.difference(s.bands.flutterOf(spec))
+	scale := s.rms / rms / s.loudest
+	var dot, energy float64
+	for t, row := range spec {
+		for i, v := range row {
+			v = compress(v * scale)
+			dot += v * s.heard[t][i]
+			energy += v * v
+		}
 	}
 	// What is left after subtracting the best scaled candidate.
 	left := math.Max(0, 1-dot*dot/(energy*s.energy))
@@ -121,7 +182,7 @@ func (s *soundTarget) distance(candidate []float64) float64 {
 	for i, v := range loudnessCurve(candidate) {
 		levelErr += math.Abs(v - s.level[i])
 	}
-	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20
+	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20 + flutterWeight*flutterErr
 }
 
 // loudnessCurve returns the level every 10 ms, in dB below the loudest moment, down to -50.

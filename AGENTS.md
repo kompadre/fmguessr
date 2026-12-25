@@ -72,7 +72,7 @@ type Matcher interface {
 **Pipeline steps** (in order, each in its own `matcher_*.go` file):
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
 2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`), with the target's pitch envelope undone (`bend.go`), then renders the best ones and corrects their loudness curves by the difference (`pairs_correct.go`)
-3. `Movement` — puts the target's pitch envelope on the best patch, measures vibrato and tremolo on the target (`movement.go`), fits the LFO by simulating it (`lfo.go`) and puts it on the best patch; kept only if the score improves
+3. `Movement` — puts the target's pitch envelope on the best patch, measures vibrato and tremolo on the target (`movement.go`), fits the LFO by simulating it (`lfo.go`) and puts it on the best patch, tremolo on the carriers, on any set of modulators or on everything; kept only if the score improves
 4. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
 5. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
 6. `BeamSearch` — constructive beam search, populates `State.BeamResult`
@@ -120,7 +120,7 @@ type Matcher interface {
 - Everything below 20 Hz is inaudible and removed (`RemoveRumble`) from both target and candidate before scoring, pitch detection and judging.
 - Pitch: our own detector (`pitch.go`), 15-4500 Hz; pretrained models (CREPE, SwiftF0) cover only about 31-2100 Hz. Sounds above C7 get a key two octaves lower.
 - Pitch drops and rises: call `MeasureBend` (`bend.go`) right after `ExtractFeatures` and before `ResolveNote`. It finds the DX7 pitch envelope the target follows (`Features.Bend`) and makes F0 the pitch the sound settles on. Not part of `ExtractFeatures`, which also makes the codebook fingerprints.
-- Search score: `soundTarget.distance` (`sound_distance.go`) — weighted band spectra over time at the best matching level, plus the loudness error over time. `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
+- Search score: `soundTarget.distance` (`sound_distance.go`) — band spectra over time as the ear gets them (A-weighting at 70% depth, square-root compression, 60 dB range) at the best matching level, plus the loudness error over time, plus a little for the wrong flutter (`flutter.go`: how strongly low, middle and high regions move in loudness and how fast, whatever the timing). `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
 
 **GA convergence:**
 - Absolute threshold (0.001), 5-gen patience, min 20 global gens.

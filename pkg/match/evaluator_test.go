@@ -11,7 +11,8 @@ func TestScoreViewsZeroForSamePatch(t *testing.T) {
 	c := DecodeVoicePatch(epiano)
 	eval := evaluatorFor(c, 48, time.Second)
 	eval.ScoreViews(context.Background(), []*Candidate{c})
-	if c.Fitness > 1e-9 || c.Scores[ScoreTimbre] > 1e-9 || c.Scores[ScoreTemporal] > 1e-9 {
+	// Fitness is the root of a difference, which turns rounding errors of 1e-15 into 3e-8.
+	if c.Fitness > 1e-6 || c.Scores[ScoreTimbre] > 1e-9 || c.Scores[ScoreTemporal] > 1e-9 {
 		t.Errorf("same patch: fitness=%g scores=%v, want ~0", c.Fitness, c.Scores)
 	}
 }
