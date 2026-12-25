@@ -110,14 +110,15 @@ func SaveWav(path string, samples []float64, sampleRate int) error {
 }
 
 // TrimLeadingSilence drops everything before the sound starts. Candidates sound from their first
-// sample, so a target that starts late would be compared against misaligned audio.
-// A short lead-in stays, and sounds that start within 100 ms are left alone: cutting closer
-// gave measurably worse matches.
+// sample, so any silence left in front makes a sharp attack come too early, and a slow one that
+// creeps up during the silence wins.
 func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
-	// -34 dB below the loudest frame: above room noise, below a soft attack.
-	const threshold = 0.02
-	leadIn := sampleRate / 20 // 50 ms
-	frame := sampleRate / 200 // 5 ms
+	const (
+		loud  = 0.02   // -34 dB below the loudest frame: surely the sound
+		faint = 0.0056 // -45 dB: a soft attack, but not room noise
+	)
+	longest := sampleRate / 20 // of a soft attack, 50 ms
+	frame := sampleRate / 200  // 5 ms
 	if frame < 1 || len(samples) < 2*frame {
 		return samples
 	}
@@ -128,15 +129,17 @@ func TrimLeadingSilence(samples []float64, sampleRate int) []float64 {
 	if loudest < 1e-5 {
 		return samples
 	}
-	for i := 0; i+frame <= len(samples); i += frame {
-		if CalcRMS(samples[i:i+frame]) >= threshold*loudest {
-			if i <= 2*leadIn {
-				return samples
-			}
-			return samples[i-leadIn:]
-		}
+	start := 0
+	for start+frame <= len(samples) && CalcRMS(samples[start:start+frame]) < loud*loudest {
+		start += frame
 	}
-	return samples
+	for back := 0; back < longest && start > 0 && CalcRMS(samples[start-frame:start]) >= faint*loudest; back += frame {
+		start -= frame
+	}
+	if start <= 2*frame {
+		return samples
+	}
+	return samples[start:]
 }
 
 // RemoveRumble returns samples without what lies below hearing (4th-order high-pass at 20 Hz).

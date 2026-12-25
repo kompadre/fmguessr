@@ -9,7 +9,7 @@ import "math"
 
 const (
 	bendHop    = 5   // ms between frames
-	bendFrames = 300 // 1.5 s
+	bendFrames = 400 // 2 s
 	bendStep   = 25  // cents between the pitches of the map
 	bendLowest = 27.5
 	bendRows   = 7 * 1200 / bendStep    // seven octaves
@@ -19,12 +19,13 @@ const (
 // periodMap holds the likeness (-1..1) of neighbouring periods, by frame and pitch.
 type periodMap struct {
 	likeness [][bendRows]float32
-	weight   []float64 // of each frame, summing to 1
+	level    []float64 // of each frame
+	weight   []float64 // how much each frame counts, summing to 1
 }
 
 func newPeriodMap(samples []float64) *periodMap {
 	n := min(bendFrames, len(samples)*1000/RenderSampleRate/bendHop)
-	m := &periodMap{likeness: make([][bendRows]float32, n), weight: make([]float64, n)}
+	m := &periodMap{likeness: make([][bendRows]float32, n), level: make([]float64, n), weight: make([]float64, n)}
 	longest := RenderSampleRate * 10 / 270 // samples, just beyond bendLowest
 	energy := make([]float64, len(samples)+1)
 	for i, v := range samples {
@@ -67,8 +68,8 @@ func newPeriodMap(samples []float64) *periodMap {
 		}
 		// The ear hears the start best.
 		half := RenderSampleRate / 200
-		level := math.Sqrt(energy[min(len(samples), center+half)] - energy[max(0, center-half)])
-		m.weight[t] = level / (1 + float64(t*bendHop)/100)
+		m.level[t] = math.Sqrt(energy[min(len(samples), center+half)] - energy[max(0, center-half)])
+		m.weight[t] = m.level[t] / (1 + float64(t*bendHop)/100)
 	})
 	total := 1e-12
 	for _, w := range m.weight {
@@ -115,6 +116,7 @@ type bend struct {
 	cents      float64 // average distance from the final pitch over the first 300 ms, weighted
 	moving     float64 // weight of the frames in which the pitch moves
 	clear      float64 // likeness in those frames
+	swell      float64 // their average level, dB below the loudest moment up to 100 ms later
 }
 
 func bendCurve(env []byte, frames int) []float64 {
@@ -247,14 +249,23 @@ func findBend(m *periodMap) bend {
 	}
 	b.cents /= total + 1e-12
 	_, base := m.follow(curve)
+	last, level, frames := 0, 0.0, 1e-12
 	for t, w := range m.weight {
-		if math.Abs(curve[t]-curve[n-1]) > 30 {
+		if w > 0 && math.Abs(curve[t]-curve[n-1]) > 30 {
 			row := base + int(math.Round(curve[t]/bendStep))
 			b.moving += w
 			b.clear += w * float64(m.likeness[t][max(0, min(bendRows-1, row))])
+			level += m.level[t]
+			frames++
+			last = t
 		}
 	}
 	b.clear /= b.moving + 1e-12
+	loudest := 1e-12
+	for _, l := range m.level[:min(n, last+100/bendHop)] {
+		loudest = math.Max(loudest, l)
+	}
+	b.swell = -20 * math.Log10(level/frames/loudest+1e-9)
 	return b
 }
 
@@ -262,11 +273,15 @@ const (
 	minBendGain     = 0.3 // share of the unlikeness along a steady pitch that the envelope removes
 	minBendLikeness = 0.5 // below, it is noise
 	minBendCents    = 15
-	// A slide hidden in the breath of an attack is not heard as one, but a patch would play it as a
-	// clean tone. Shorter than this, it has to be clear, or it is only undone for the analysis.
-	minBendMoving = 0.15
-	minBendClear  = 0.8
-	maxUnbent     = 4 // how much longer the sound may get with its bend undone
+	minBendRise     = 0.01 // in likeness: next to nothing is left to explain in a very steady sound
+
+	// A slide hidden in the breath of a swelling attack is not heard as one, but a patch would play
+	// it as a clean tone. So a brief, unclear one is only undone for the analysis.
+	hiddenMoving = 0.25
+	hiddenClear  = 0.8
+	hiddenSwell  = 3 // dB
+
+	maxUnbent = 4 // how much longer the sound may get with its bend undone
 )
 
 // MeasureBend looks for a pitch envelope in the target. If there is one it goes into f.Bend, and
@@ -277,7 +292,7 @@ func MeasureBend(samples []float64, sampleRate int, f *TargetFeatures) {
 		samples = Resample(samples, sampleRate, RenderSampleRate)
 	}
 	b := findBend(newPeriodMap(samples))
-	if b.cents < minBendCents || b.bent < minBendLikeness || b.bent-b.flat < minBendGain*(1-b.flat) {
+	if b.bent-b.flat < minBendRise || b.cents < minBendCents || b.bent < minBendLikeness || b.bent-b.flat < minBendGain*(1-b.flat) {
 		return
 	}
 	env := b.env
@@ -291,7 +306,7 @@ func MeasureBend(samples []float64, sampleRate int, f *TargetFeatures) {
 		return
 	}
 	f.Bend, f.PitchCandidates = env, cands
-	f.BendHidden = b.moving < minBendMoving && b.clear < minBendClear
+	f.BendHidden = b.moving < hiddenMoving && b.clear < hiddenClear && b.swell > hiddenSwell
 	f.F0, f.F0Confidence = cands[0].Freq, cands[0].Confidence
 }
 

@@ -63,15 +63,23 @@ func TestTrimLeadingSilence(t *testing.T) {
 	for i := range late {
 		late[i] = 0.002 * math.Sin(float64(i*i)) // faint room noise, 47 dB below the tone
 	}
-	if got := len(TrimLeadingSilence(append(late, tone...), RenderSampleRate)) - len(tone); got < RenderSampleRate/25 || got > RenderSampleRate*6/100 {
-		t.Errorf("0.5s of leading noise: %d extra samples kept, want 40-60ms", got)
+	if got := len(TrimLeadingSilence(append(late, tone...), RenderSampleRate)) - len(tone); got < 0 || got > RenderSampleRate/100 {
+		t.Errorf("0.5s of leading noise: %d extra samples kept, want at most 10ms", got)
 	}
 	if got := len(TrimLeadingSilence(tone, RenderSampleRate)); got != len(tone) {
 		t.Errorf("sound starting at once lost %d samples", len(tone)-got)
 	}
 	short := append(make([]float64, RenderSampleRate*6/100), tone...)
-	if got := len(TrimLeadingSilence(short, RenderSampleRate)); got != len(short) {
-		t.Errorf("60ms lead-in lost %d samples, want it left alone", len(short)-got)
+	if got := len(TrimLeadingSilence(short, RenderSampleRate)) - len(tone); got < 0 || got > RenderSampleRate/100 {
+		t.Errorf("60ms of leading silence: %d extra samples kept, want at most 10ms", got)
+	}
+	// A soft attack belongs to the sound: 80 ms from -40 dB up.
+	soft := append([]float64(nil), tone...)
+	for i := 0; i < RenderSampleRate*8/100; i++ {
+		soft[i] *= math.Pow(10, 2*(float64(i)/(RenderSampleRate*0.08)-1))
+	}
+	if got := len(TrimLeadingSilence(append(make([]float64, RenderSampleRate/10), soft...), RenderSampleRate)) - len(soft); got < 0 || got > RenderSampleRate/100 {
+		t.Errorf("soft attack after silence: %d extra samples kept, want 0-10ms", got)
 	}
 	silence := make([]float64, 4410)
 	if got := len(TrimLeadingSilence(silence, RenderSampleRate)); got != len(silence) {
