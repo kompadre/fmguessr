@@ -42,6 +42,7 @@ func loadTarget(path string, note int) (*prepared, error) {
 	samples = samples[:min(len(samples), n)]
 
 	p := &prepared{features: match.ExtractFeatures(samples, sampleRate)}
+	match.MeasureBend(samples, sampleRate, &p.features)
 	requested := -1
 	if note > 0 {
 		requested = note

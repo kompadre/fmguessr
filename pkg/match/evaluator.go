@@ -19,6 +19,7 @@ type Evaluator struct {
 	Gate      time.Duration // Key release time for targets that end early (0 = held for Dur)
 
 	sound *soundTarget
+	bend  *unbender // the target's pitch envelope; nil = steady pitch
 
 	// Target side of the per-view scores, built on first use by ScoreViews.
 	viewsOnce sync.Once

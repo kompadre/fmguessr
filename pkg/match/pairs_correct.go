@@ -10,21 +10,21 @@ const (
 	correctRounds = 12
 )
 
-// correctPairs renders each set of pairs, compares it with the target slice by slice, corrects
+// correct renders each set of pairs, compares it with the target slice by slice, corrects
 // the loudness curve of every pair by the difference, refits the envelopes and repeats. This
 // catches what the fit ignores: pairs that interfere, and envelopes that cannot follow a curve.
 // It costs one render per round, whatever the number of knobs. Returns the best patch of each set.
-func correctPairs(ctx context.Context, eval *Evaluator, sets [][]pairFit) []*Candidate {
+func (s *pairSearch) correct(ctx context.Context, sets [][]pairFit) []*Candidate {
 	if ctx.Err() != nil || !reserveRenders(ctx, len(sets)*(correctRounds+1)) {
 		return nil
 	}
 	out := make([]*Candidate, len(sets))
-	parallelFor(len(sets), func(i int) { out[i] = correctSet(ctx, eval, sets[i]) })
+	parallelFor(len(sets), func(i int) { out[i] = s.correctSet(ctx, sets[i]) })
 	return out
 }
 
-func correctSet(ctx context.Context, eval *Evaluator, start []pairFit) *Candidate {
-	target, hop := pairTarget(eval), eval.sound.bands.hop
+func (s *pairSearch) correctSet(ctx context.Context, start []pairFit) *Candidate {
+	eval, target := s.eval, s.target()
 	pairs := start
 	var (
 		best   *Candidate
@@ -33,11 +33,11 @@ func correctSet(ctx context.Context, eval *Evaluator, start []pairFit) *Candidat
 	)
 	step := 0.8
 	for round := 0; round <= correctRounds; round++ {
-		c, real := pairsToPatch(pairs, hop)
+		c, real := s.patch(pairs)
 		norm, rawRMS := eval.render(c)
 		c.Fitness, c.Scores = eval.fitness(norm, rawRMS), nanScores()
 		if best == nil || c.Fitness < best.Fitness {
-			best, played, ratios = c, real, loudnessRatios(eval, target, norm, real)
+			best, played, ratios = c, real, s.loudnessRatios(target, norm, real)
 			step = math.Min(1, step*1.1)
 		} else if step *= 0.6; step < 0.1 {
 			break
@@ -60,12 +60,12 @@ func correctSet(ctx context.Context, eval *Evaluator, start []pairFit) *Candidat
 }
 
 // loudnessRatios compares target and rendered audio through the spectrum of each pair.
-func loudnessRatios(eval *Evaluator, target [][]float64, audio []float64, pairs []pairFit) [][]float64 {
-	rendered := eval.sound.bands.spectra(audio)
+func (s *pairSearch) loudnessRatios(target [][]float64, audio []float64, pairs []pairFit) [][]float64 {
+	rendered := s.spectra(audio)
 	dot, energy := 0.0, 1e-12
 	for t, row := range target {
 		for b, v := range row {
-			rendered[t][b] *= eval.sound.weights[b]
+			rendered[t][b] *= s.steady.weights[b]
 			dot += rendered[t][b] * v
 			energy += rendered[t][b] * rendered[t][b]
 		}

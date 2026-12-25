@@ -28,16 +28,25 @@ func newSoundBands(note uint8) soundBands {
 
 // spectra returns one row of band magnitudes per hop.
 func (b soundBands) spectra(samples []float64) [][]float64 {
+	centers := make([]int, len(samples)/b.hop+1)
+	for t := range centers {
+		centers[t] = t * b.hop
+	}
+	return b.spectraAt(samples, centers)
+}
+
+// spectraAt returns one row of band magnitudes per position.
+func (b soundBands) spectraAt(samples []float64, centers []int) [][]float64 {
 	padded := make([]float64, len(samples)+b.size)
 	copy(padded[b.size/2:], samples)
 	win := getHannWindow(b.size)
 	transform := getRealFFT(b.size)
 	defer transform.put()
 	frame, mags := make([]float64, b.size), make([]float64, b.size/2+1)
-	rows := make([][]float64, len(samples)/b.hop+1)
+	rows := make([][]float64, len(centers))
 	flat := make([]float64, len(rows)*len(b.lo))
-	for t := range rows {
-		for i, v := range padded[t*b.hop : t*b.hop+b.size] {
+	for t, at := range centers {
+		for i, v := range padded[at : at+b.size] {
 			frame[i] = v * win[i]
 		}
 		transform.magnitudes(frame, mags)
@@ -63,8 +72,12 @@ type soundTarget struct {
 }
 
 func newSoundTarget(target []float64, note uint8) *soundTarget {
-	s := &soundTarget{bands: newSoundBands(note), level: loudnessCurve(target)}
-	s.spec = s.bands.spectra(target)
+	bands := newSoundBands(note)
+	return soundTargetFrom(bands, bands.spectra(target), loudnessCurve(target))
+}
+
+func soundTargetFrom(bands soundBands, spec [][]float64, level []float64) *soundTarget {
+	s := &soundTarget{bands: bands, spec: spec, level: level}
 	s.weights = make([]float64, len(s.bands.lo))
 	loudest := 0.0
 	for i := range s.weights {

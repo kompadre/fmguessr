@@ -179,6 +179,7 @@ func (s *Server) processJob(job *Job) {
 	}
 
 	features := match.ExtractFeatures(targetSamples, job.sampleRate)
+	match.MeasureBend(targetSamples, job.sampleRate, &features)
 	targetNorm := match.NormalizeRMS(targetSamples)
 	features, midiNote := match.ApplyFeatureOverrides(features, job.overrides)
 	noteFreq := 440.0 * math.Pow(2, float64(midiNote-69)/12.0)

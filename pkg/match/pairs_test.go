@@ -43,7 +43,7 @@ func TestPairSearchRecoversPairs(t *testing.T) {
 	if d := eval.Fitness(ctx, truth); d > 1e-6 {
 		t.Fatalf("the true patch scores %g", d)
 	}
-	cands, _ := searchPairs(ctx, eval)
+	cands, _ := newPairSearch(eval).candidates(ctx)
 	fits, _ := eval.FitnessBatch(ctx, cands)
 	best := 0
 	for i := range fits {
@@ -56,7 +56,7 @@ func TestPairSearchRecoversPairs(t *testing.T) {
 	if fits[best] > 0.4 || fits[best] > random/2 {
 		t.Errorf("best candidate scores %.3f (random patch %.3f)", fits[best], random)
 	}
-	if again, _ := searchPairs(ctx, eval); !bytes.Equal(again[best].Encode(), cands[best].Encode()) {
+	if again, _ := newPairSearch(eval).candidates(ctx); !bytes.Equal(again[best].Encode(), cands[best].Encode()) {
 		t.Error("two searches gave different patches")
 	}
 }
@@ -64,7 +64,7 @@ func TestPairSearchRecoversPairs(t *testing.T) {
 func TestCorrectPairsFixesLoudness(t *testing.T) {
 	eval := evaluatorFor(threePairPatch(), 60, 2*time.Second)
 	ctx := context.Background()
-	cands, sets := searchPairs(ctx, eval)
+	cands, sets := newPairSearch(eval).candidates(ctx)
 	fits, _ := eval.FitnessBatch(ctx, cands)
 	best := 0
 	for i := range fits {
@@ -82,12 +82,12 @@ func TestCorrectPairsFixesLoudness(t *testing.T) {
 	c, _ := pairsToPatch(spoiled, eval.sound.bands.hop)
 	before := eval.Fitness(ctx, c)
 
-	got := correctPairs(ctx, eval, [][]pairFit{spoiled})[0]
+	got := newPairSearch(eval).correct(ctx, [][]pairFit{spoiled})[0]
 	t.Logf("unspoiled %.3f, spoiled %.3f, corrected %.3f", fits[best], before, got.Fitness)
 	if got.Fitness > (before+fits[best])/2 {
 		t.Errorf("correction went from %.3f to %.3f only", before, got.Fitness)
 	}
-	if again := correctPairs(ctx, eval, [][]pairFit{spoiled})[0]; !bytes.Equal(again.Encode(), got.Encode()) {
+	if again := newPairSearch(eval).correct(ctx, [][]pairFit{spoiled})[0]; !bytes.Equal(again.Encode(), got.Encode()) {
 		t.Error("two corrections gave different patches")
 	}
 }

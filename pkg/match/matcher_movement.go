@@ -6,8 +6,8 @@ import (
 	"math"
 )
 
-// Movement gives the best patch the target's vibrato or tremolo, which no other step can find.
-// The LFO settings follow from the measured movement; the score only has the last word.
+// Movement gives the best patch the target's pitch envelope, vibrato or tremolo, which no other
+// step can find. The settings follow from the measured movement; the score only has the last word.
 type Movement struct{}
 
 func (s *Movement) Name() string { return "Movement" }
@@ -58,11 +58,15 @@ func addMovement(ctx context.Context, eval *Evaluator, c *Candidate, m movement)
 		}
 	}
 
+	if eval.bend != nil {
+		try([][]byte{withPitchEnv(c, eval.bend.env).Encode()})
+	}
+	bent := best
 	if v, ok := findVibrato(m); ok {
-		try(v.voices(c.Encode()))
+		try(v.voices(best.Encode()))
 	}
 	// The LFO has one speed: tremolo on top of vibrato has to share it.
-	hasVibrato := best != c
+	hasVibrato := best != bent
 	if l := m.loud; hasVibrato || l.fit >= minTremoloFit && l.depth >= minTremoloDB && l.rate >= minTremoloRate {
 		try(tremoloVoices(best, l.rate, hasVibrato))
 	}

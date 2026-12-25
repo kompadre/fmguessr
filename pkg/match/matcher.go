@@ -195,6 +195,9 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	}
 	eval := NewEvaluator(target, targetRMS, cfg.MIDINote, cfg.RenderDur)
 	eval.Gate = gate
+	if features.Bend != [8]byte{} {
+		eval.bend = newUnbender(features.Bend, len(eval.Target))
+	}
 
 	ctx := cfg.Ctx
 	if ctx == nil {

@@ -158,6 +158,7 @@ func ApplyFeatureOverrides(f TargetFeatures, overrides FeatureOverrides) (Target
 func ProbeAudio(samples []float64, sampleRate int, overrides FeatureOverrides) ProbeResult {
 	norm := NormalizeRMS(samples)
 	features := ExtractFeatures(norm, sampleRate)
+	MeasureBend(norm, sampleRate, &features)
 	features, midiNote := ApplyFeatureOverrides(features, overrides)
 
 	noteOnMs := float64(features.AttackPeakSample-int(features.AttackMs*float64(sampleRate)/1000.0)) * 1000.0 / float64(sampleRate)

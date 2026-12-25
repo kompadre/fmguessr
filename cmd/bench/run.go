@@ -60,6 +60,7 @@ func run(args []string) error {
 	out := fs.String("o", filepath.Join(benchDir, "results.jsonl"), "log to append to; finished runs in it are skipped")
 	split := fs.String("split", "dev", "dev, or test: the locked set, only for final claims")
 	smoke := fs.Bool("smoke", false, "only every fourth target")
+	only := fs.String("targets", "", "comma-separated parts of target names: run only those")
 	variants := fs.String("variants", "full,codebook", "comma-separated: full, codebook, random, no-<step>, only-<step>+<step>")
 	seeds := fs.Int("seeds", 3, "runs per target and variant")
 	renders := fs.Int("renders", 8000, "render budget per match")
@@ -75,6 +76,14 @@ func run(args []string) error {
 	targets = slices.DeleteFunc(targets, func(t Target) bool { return t.Split != *split })
 	if len(targets) == 0 {
 		return fmt.Errorf("no targets in split %q", *split)
+	}
+	if *only != "" {
+		targets = slices.DeleteFunc(targets, func(t Target) bool {
+			return !slices.ContainsFunc(strings.Split(*only, ","), func(part string) bool { return strings.Contains(t.ID, part) })
+		})
+		if len(targets) == 0 {
+			return fmt.Errorf("no target matches %q", *only)
+		}
 	}
 	if *smoke {
 		// Tiers alternate in the list; group them so that each one is sampled.

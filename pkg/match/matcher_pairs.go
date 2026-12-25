@@ -6,8 +6,8 @@ import (
 	"sort"
 )
 
-// PairSearch explains the target with up to three operator pairs (searchPairs), then corrects
-// the most promising ones by listening to what they really play (correctPairs).
+// PairSearch explains the target with up to three operator pairs (pairSearch), then corrects
+// the most promising ones by listening to what they really play.
 type PairSearch struct{}
 
 func (s *PairSearch) Name() string { return "PairSearch" }
@@ -17,7 +17,8 @@ func (s *PairSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	if budget := in.Config.MaxRenders; budget > 0 && budget < 2*pairSearchCost(in.Eval.Dur) {
 		return result // would leave too little for the rest of the search
 	}
-	cands, sets := searchPairs(ctx, in.Eval)
+	search := newPairSearch(in.Eval)
+	cands, sets := search.candidates(ctx)
 	if len(cands) == 0 {
 		return result
 	}
@@ -34,7 +35,7 @@ func (s *PairSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 	for _, i := range order[:min(len(order), correctStarts)] {
 		promising = append(promising, sets[i])
 	}
-	for _, c := range correctPairs(ctx, in.Eval, promising) {
+	for _, c := range search.correct(ctx, promising) {
 		if c.Fitness < best.Fitness {
 			best = c
 		}

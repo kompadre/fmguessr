@@ -99,6 +99,7 @@ func main() {
 
 	// Extract features on the raw target audio for absolute maximum accuracy and TargetRMS
 	features := match.ExtractFeatures(target, sampleRate)
+	match.MeasureBend(target, sampleRate, &features)
 
 	// Normalize target
 	target = match.NormalizeRMS(target)

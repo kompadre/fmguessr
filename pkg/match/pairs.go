@@ -60,19 +60,61 @@ func pairPatch(ops [6]pairOp, feedback uint8) *Candidate {
 	return DecodeVoicePatch(voice)
 }
 
-// pairTarget is the part of the target that pairs are fitted to: up to the key release.
-func pairTarget(eval *Evaluator) [][]float64 {
-	target := eval.sound.spec
-	if eval.Gate > 0 {
-		target = target[:min(len(target), int(eval.Gate.Seconds()*RenderSampleRate)/eval.sound.bands.hop+1)]
+// pairSearch is the target as the pairs get to see it: with its pitch envelope undone.
+type pairSearch struct {
+	eval   *Evaluator
+	steady *soundTarget
+}
+
+func newPairSearch(eval *Evaluator) *pairSearch {
+	s := &pairSearch{eval: eval, steady: eval.sound}
+	if eval.bend != nil {
+		s.steady = soundTargetFrom(eval.sound.bands, s.spectra(eval.Target), eval.sound.level)
+	}
+	return s
+}
+
+// spectra undoes the target's pitch envelope in a sound, but keeps its time.
+func (s *pairSearch) spectra(audio []float64) [][]float64 {
+	bands, bend := s.eval.sound.bands, s.eval.bend
+	if bend == nil {
+		return bands.spectra(audio)
+	}
+	centers := make([]int, len(audio)/bands.hop+1)
+	for t := range centers {
+		centers[t] = bend.position(t * bands.hop)
+	}
+	return bands.spectraAt(bend.audio(audio), centers)
+}
+
+// patch is pairsToPatch plus the pitch envelope.
+func (s *pairSearch) patch(pairs []pairFit) (*Candidate, []pairFit) {
+	c, played := pairsToPatch(pairs, s.eval.sound.bands.hop)
+	if s.eval.bend != nil {
+		c = withPitchEnv(c, s.eval.bend.env)
+	}
+	return c, played
+}
+
+func withPitchEnv(c *Candidate, env [8]byte) *Candidate {
+	voice := c.Encode()
+	copy(voice[voicePitchRates:], env[:])
+	return DecodeVoicePatch(voice)
+}
+
+// target is the part that pairs are fitted to: up to the key release.
+func (s *pairSearch) target() [][]float64 {
+	target := s.steady.spec
+	if gate := s.eval.Gate; gate > 0 {
+		target = target[:min(len(target), int(gate.Seconds()*RenderSampleRate)/s.steady.bands.hop+1)]
 	}
 	return target
 }
 
-// searchPairs returns candidates made of one, two and three pairs, and the pairs behind each.
-func searchPairs(ctx context.Context, eval *Evaluator) ([]*Candidate, [][]pairFit) {
-	target := pairTarget(eval)
-	tunings := renderPairTunings(ctx, eval)
+// candidates returns patches made of one, two and three pairs, and the pairs behind each.
+func (s *pairSearch) candidates(ctx context.Context) ([]*Candidate, [][]pairFit) {
+	target := s.target()
+	tunings := s.renderTunings(ctx)
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -104,7 +146,7 @@ func searchPairs(ctx context.Context, eval *Evaluator) ([]*Candidate, [][]pairFi
 				sets[i][j] = sets[i][j].tuning.fit(rest)
 			}
 		}
-		out[i], _ = pairsToPatch(sets[i], eval.sound.bands.hop)
+		out[i], _ = s.patch(sets[i])
 	})
 	return out, sets
 }
@@ -115,12 +157,13 @@ func pairSearchCost(dur time.Duration) int {
 	return int(float64(n) * math.Min(1, pairRenderDur.Seconds()/dur.Seconds()))
 }
 
-func renderPairTunings(ctx context.Context, eval *Evaluator) []*pairTuning {
+func (s *pairSearch) renderTunings(ctx context.Context) []*pairTuning {
 	const (
 		from = RenderSampleRate / 10
 		to   = RenderSampleRate * 3 / 10
 	)
 	// An operator above half the sample rate folds back as an unrelated tone.
+	eval, bands, weights := s.eval, s.steady.bands, s.steady.weights
 	highest := 0.45 * RenderSampleRate / (440 * math.Exp2((float64(eval.Note)-69)/12))
 	var tunings []*pairTuning
 	for _, fb := range []uint8{0, pairFeedback} {
@@ -146,12 +189,12 @@ func renderPairTunings(ctx context.Context, eval *Evaluator) []*pairTuning {
 			{coarse: t.modulator, level: pairModLevels[l], env: held},
 			{coarse: t.carrier, level: 99, env: held},
 		}, t.feedback)
-		rows := eval.sound.bands.spectra(RenderCandidate(patch, eval.Note, pairRenderDur)[from:to])
+		rows := bands.spectra(RenderCandidate(patch, eval.Note, pairRenderDur)[from:to])
 		rows = rows[len(rows)/2-1 : len(rows)/2+2] // the middle, clear of the padding
-		mean, norm := make([]float64, len(eval.sound.weights)), 0.0
+		mean, norm := make([]float64, len(weights)), 0.0
 		for b := range mean {
 			for _, row := range rows {
-				mean[b] += row[b] * eval.sound.weights[b] / float64(len(rows))
+				mean[b] += row[b] * weights[b] / float64(len(rows))
 			}
 			norm += mean[b] * mean[b]
 		}

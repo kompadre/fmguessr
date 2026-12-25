@@ -64,7 +64,7 @@ func TestExtremePitchesGetPlayableKeys(t *testing.T) {
 func TestPairSearchAvoidsFoldBack(t *testing.T) {
 	eval := evaluatorFor(threePairPatch(), 96, time.Second)
 	keyHz := 440 * math.Exp2((96-69)/12.0)
-	for _, p := range renderPairTunings(context.Background(), eval) {
+	for _, p := range newPairSearch(eval).renderTunings(context.Background()) {
 		if hz := keyHz * float64(max(p.carrier, p.modulator)); hz > RenderSampleRate/2 {
 			t.Fatalf("pair %d:%d has an operator at %.0f Hz", p.carrier, p.modulator, hz)
 		}
