@@ -53,8 +53,8 @@ func TestPairSearchHearsRelease(t *testing.T) {
 	const gate = 1200 * time.Millisecond
 	target := releasedSound(threePairPatch(), 60, gate)
 	eval := NewEvaluator(target, CalcRMS(target), 60, 2*time.Second)
-	held := newPairSearch(eval).best(context.Background(), false)
-	r := (&PairSearch{}).Run(context.Background(), MatcherInput{Eval: eval, Config: DefaultConfig()})
+	held := newPairSearch(eval).best(context.Background(), false)[0]
+	r := (&PairSearch{}).Run(context.Background(), MatcherInput{Eval: eval, Config: DefaultConfig(), State: &MatcherState{}})
 	if r.Eval == nil || (r.Eval.Gate-gate).Abs() > 30*time.Millisecond {
 		t.Fatalf("the release was not found")
 	}

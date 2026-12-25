@@ -19,8 +19,8 @@ func (s *PairSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		return result // would leave too little for the rest of the search
 	}
 	search := newPairSearch(in.Eval)
-	best := search.best(ctx, in.Config.Verbose)
-	if best == nil {
+	found := search.best(ctx, in.Config.Verbose)
+	if len(found) == 0 {
 		return result
 	}
 	sounding := in.Eval.Target
@@ -32,19 +32,21 @@ func (s *PairSearch) Run(ctx context.Context, in MatcherInput) MatcherResult {
 			fmt.Printf("Key release at %.2fs? (chance %.2f)\n", r.at.Seconds(), r.chance)
 		}
 		released := search.releasedAt(r.at)
-		if c := released.best(ctx, in.Config.Verbose); c != nil && c.Fitness < best.Fitness {
-			best, result.Eval = c, released.eval
+		if f := released.best(ctx, in.Config.Verbose); len(f) > 0 && f[0].Fitness < found[0].Fitness {
+			found, result.Eval = f, released.eval
 		}
 	}
+	best := found[0]
 	if result.Eval != nil {
 		best, result.Eval = fineTuneRelease(ctx, result.Eval, best)
 	}
 	result.Cohort.Best = *best
+	in.State.PairSets = found[1:]
 	return result
 }
 
-// best returns the best patch of up to three pairs, or nil if there was no time for any.
-func (s *pairSearch) best(ctx context.Context, verbose bool) *Candidate {
+// best returns patches of up to three pairs, best first, or nil if there was no time for any.
+func (s *pairSearch) best(ctx context.Context, verbose bool) []*Candidate {
 	cands, sets := s.candidates(ctx)
 	if len(cands) == 0 {
 		return nil
@@ -55,20 +57,16 @@ func (s *pairSearch) best(ctx context.Context, verbose bool) *Candidate {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(i, j int) bool { return fits[order[i]] < fits[order[j]] })
-	best := cands[order[0]]
-	found := best.Fitness
+	best := []*Candidate{cands[order[0]]}
 
 	var promising [][]pairFit
 	for _, i := range order[:min(len(order), correctStarts)] {
 		promising = append(promising, sets[i])
 	}
-	for _, c := range s.correct(ctx, promising) {
-		if c.Fitness < best.Fitness {
-			best = c
-		}
-	}
+	best = append(best, s.correct(ctx, promising)...)
+	sort.SliceStable(best, func(i, j int) bool { return best[i].Fitness < best[j].Fitness })
 	if verbose {
-		fmt.Printf("Pair search: best of %d candidates %.6f, corrected %.6f\n", len(cands), found, best.Fitness)
+		fmt.Printf("Pair search: best of %d candidates %.6f, corrected %.6f\n", len(cands), fits[order[0]], best[0].Fitness)
 	}
 	return best
 }

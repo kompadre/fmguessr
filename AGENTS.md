@@ -56,7 +56,7 @@ bench/work/bench report
 
 ## Architecture
 
-`fmguessr` matches DX7 FM patches to target audio via genetic algorithms.
+`fmguessr` matches DX7 FM patches to target audio: it takes the target apart into operator pairs and improves the patch by climbing from several starting points.
 
 ### Matcher Pipeline
 
@@ -73,13 +73,17 @@ type Matcher interface {
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
 2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`), with the target's pitch envelope undone (`bend.go`), then renders the best ones and corrects their loudness curves by the difference (`pairs_correct.go`). Does this with the key held and with it let go at up to three moments that `findReleases` (`release.go`) suggests; the best one decides, and the step returns a new `Evaluator` with that `Gate` for the rest of the run
 3. `Movement` — puts the target's pitch envelope on the best patch, measures vibrato and tremolo on the target (`movement.go`), fits the LFO by simulating it (`lfo.go`) and puts it on the best patch, moves the pitch on key release if that helps by 5% or more, tremolo on the carriers, on any set of modulators or on everything; kept only if the score improves
-4. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
-5. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
-6. `BeamSearch` — constructive beam search, populates `State.BeamResult`
-7. `CSPOAStep` — progressive operator attachment
-8. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
-9. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
-10. `HillClimbStep` — `groupClimb`: changes random small groups of knobs on the best patch so far
+4. `Isles` (`isles.go`) — climbs (`groupClimb`) from up to eight different starting points: the best patch, a detuned copy of a pair, a sawtooth, a short burst, two lone sines (algorithm 29), other pair sets from `State.PairSets`, the codebook. The worst drop out (8 → 4 → 2 → 1) and the others may take over operator pairs from any isle; the last one gets the long climb
+
+These four are `defaultSteps`. With the same number of renders they beat the older steps below on 37 of 40 benchmark sounds, so those run only when `Config.Steps` names them:
+
+- `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
+- `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
+- `BeamSearch` — constructive beam search, populates `State.BeamResult`
+- `CSPOAStep` — progressive operator attachment
+- `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
+- `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
+- `HillClimbStep` — `groupClimb` on the best patch so far, 40 rounds
 
 **Key types** (`matcher_types.go`):
 - `ResultsCohort` — Best + Timbral[5] + Full[5] (fixed-size arrays, zero-allocation)
@@ -121,7 +125,7 @@ type Matcher interface {
 - Pitch: our own detector (`pitch.go`), 15-4500 Hz; pretrained models (CREPE, SwiftF0) cover only about 31-2100 Hz. Sounds above C7 get a key two octaves lower.
 - Pitch drops and rises: call `MeasureBend` (`bend.go`) right after `ExtractFeatures` and before `ResolveNote`. It finds the DX7 pitch envelope the target follows (`Features.Bend`) and makes F0 the pitch the sound settles on. Not part of `ExtractFeatures`, which also makes the codebook fingerprints.
 - Search score: `soundTarget.distance` (`sound_distance.go`) — band spectra over time as the ear gets them (A-weighting at 70% depth, square-root compression, 60 dB range) at the best matching level, plus the loudness error over time, plus a little for the wrong flutter (`flutter.go`: how strongly low, middle and high regions move in loudness and how fast, whatever the timing), plus 0.3 × the difference of the attacks (`attack.go`: the first 100 ms once more, in 12 ms slices and wide bands, up to 10 ms early or late). `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
-- Feedback (`feedback.go`): strong feedback on op 6 turns chaotic and puts tones between the overtones (a hum or cricket chirp). If the target is clean (`isNoisy` is false, `Evaluator.clean`), `PairSearch` and `HillClimbStep` keep it below the measured limit with `steadyFeedback`; noisy targets need it as their noise source. The other steps don't follow the rule yet.
+- Feedback (`feedback.go`): strong feedback on op 6 turns chaotic and puts tones between the overtones (a hum or cricket chirp). If the target is clean (`isNoisy` is false, `Evaluator.clean`), `PairSearch`, `Isles` and `HillClimbStep` keep it below the measured limit with `steadyFeedback`; noisy targets need it as their noise source. The other steps don't follow the rule yet.
 - Key release: `Evaluator.Gate` is when the key goes up, `Evaluator.End` when the target falls silent; `hearsRelease` = something still sounds in between. Only then may the search change release rates (R4) and the last level (L4) of modulators. L4 of a carrier must stay 0, or the note never ends. Play results with `Result.Gate`. The weights in `release.go` were trained on codebook patches, so retrain them when changing its bands or windows.
 
 **GA convergence:**

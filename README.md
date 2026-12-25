@@ -1,6 +1,6 @@
 # fmguessr
 
-DX7 FM synthesizer patch matcher. Uses genetic algorithms, CNN classification, MLP prediction, and hill-climbing to match target audio WAV files and generate DX7 `.syx` bank files.
+DX7 FM synthesizer patch matcher. Takes a target WAV apart into operator pairs, improves the patch by climbing from several starting points at once, and writes DX7 `.syx` bank files.
 
 **Browser frontend:** [OpenPatches](https://github.com/kompadre/openpatches) (live at [openpatch.es](https://openpatch.es))
 
@@ -44,14 +44,7 @@ Flags must come before the WAV path.
 ### Match a Target
 
 ```bash
-# Standard GA matching
 ./match -v target.wav -syx result.syx
-
-# With NN predictor
-./match -model model.onnx -v target.wav -syx result.syx
-
-# With the patch classifier (stops early when it is confident)
-./match --classifier patch_classifier.onnx -v target.wav -syx result.syx
 ```
 
 ### Play/Export
@@ -142,18 +135,15 @@ See [API.md in openpatches](https://github.com/kompadre/openpatches/blob/main/AP
 
 ```
 target.wav
-  ├─→ Matcher Pipeline (10 steps, each reconciled into ResultsCohort):
+  ├─→ Matcher Pipeline (4 steps, each reconciled into ResultsCohort):
   │     1. CodebookSearch    — dual KNN (fingerprint + timbre)
   │     2. PairSearch        — up to three carrier+modulator pairs, fitted slice by slice;
   │                             finds out when the key was let go
   │     3. Movement          — pitch envelope, vibrato and tremolo measured on the target
-  │     4. NNPredict         — MLP probe predictor
-  │     5. NNRefine          — LiveOptimizer + DiffOptimizer on best NN
-  │     6. BeamSearch        — constructive operator-by-operator
-  │     7. CSPOAStep         — progressive operator attachment
-  │     8. ClassifierStep    — ONNX CNN (can early-return on conf ≥ 0.99)
-  │     9. GAStep            — 32-island niche → global convergence
-  │    10. HillClimbStep     — random small groups of knobs on the best patch
+  │     4. Isles             — climbs from up to eight different starting points, which
+  │                             trade operator pairs while the worst drop out
+  │     Off unless Config.Steps names them: NNPredict, NNRefine, BeamSearch, CSPOAStep,
+  │     ClassifierStep, GAStep, HillClimbStep
   ├─→ Finalize: rescue → top-32 assembly → carrier calibration → temporal re-eval
   └─→ DX7 .syx export (top-32 candidates from diverse sources)
 ```
@@ -162,7 +152,7 @@ target.wav
 
 The matcher produces 4 result categories:
 
-- **Top 32** — Diverse candidates from island bests + NN + GA (for .syx export)
+- **Top 32** — The best patch, the isles that did not win and the nearest codebook patches (for .syx export)
 - **TimbralTop5** — Best by static timbre distance
 - **FullTop5** — Best by temporal distance (DiffOptimizer-refined)
 - **Favorites** — Candidates appearing in both TimbralTop5 and FullTop5

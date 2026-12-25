@@ -6,13 +6,17 @@ import (
 	"time"
 )
 
-// runSmall runs every search step that needs no model file, on a small render budget.
-func runSmall(seed int64, maxRenders int) Result {
+// olderSteps are the search steps that are off by default, as far as they need no model file.
+var olderSteps = []string{"CodebookSearch", "PairSearch", "Movement", "BeamSearch", "CSPOAStep", "GAStep", "HillClimbStep"}
+
+// runSmall runs the given steps (nil = the default ones) on a small render budget.
+func runSmall(steps []string, seed int64, maxRenders int) Result {
 	const dur = 500 * time.Millisecond
 	target := NormalizeRMS(TrimOrPad(RenderCandidate(DecodeVoicePatch(epiano), 48, dur), RenderSampleRate/2))
 	cfg := DefaultConfig()
 	cfg.RenderDur = dur
 	cfg.MIDINote = 55 // deliberately wrong, so the search cannot finish early
+	cfg.Steps = steps
 	cfg.Seed = seed
 	cfg.MaxRenders = maxRenders
 	cfg.GA.Population = 64
@@ -21,25 +25,29 @@ func runSmall(seed int64, maxRenders int) Result {
 }
 
 func TestRunIsRepeatableForSameSeed(t *testing.T) {
-	// One budget that cuts the search short and one that reaches hill climbing.
-	for _, budget := range []int{400, 2500} {
-		a, b := runSmall(7, budget), runSmall(7, budget)
-		if !bytes.Equal(SysexBulkDumpMultiple(a.Top), SysexBulkDumpMultiple(b.Top)) {
-			t.Errorf("budget %d: same seed gave different patches", budget)
+	for _, steps := range [][]string{nil, olderSteps} {
+		// One budget that cuts the search short and one that reaches the last step.
+		for _, budget := range []int{400, 2500} {
+			a, b := runSmall(steps, 7, budget), runSmall(steps, 7, budget)
+			if !bytes.Equal(SysexBulkDumpMultiple(a.Top), SysexBulkDumpMultiple(b.Top)) {
+				t.Errorf("steps %v, budget %d: same seed gave different patches", steps, budget)
+			}
+			if a.BestDist != b.BestDist || a.Renders != b.Renders {
+				t.Errorf("steps %v, budget %d: same seed gave dist %v/%v, renders %d/%d", steps, budget, a.BestDist, b.BestDist, a.Renders, b.Renders)
+			}
+			if a.Renders < budget {
+				t.Errorf("steps %v, budget %d: stopped after %d renders", steps, budget, a.Renders)
+			}
+			t.Logf("steps %v, budget %d: %d renders, dist %.6f", steps, budget, a.Renders, a.BestDist)
 		}
-		if a.BestDist != b.BestDist || a.Renders != b.Renders {
-			t.Errorf("budget %d: same seed gave dist %v/%v, renders %d/%d", budget, a.BestDist, b.BestDist, a.Renders, b.Renders)
-		}
-		if a.Renders < budget {
-			t.Errorf("budget %d: stopped after %d renders", budget, a.Renders)
-		}
-		t.Logf("budget %d: %d renders, dist %.6f", budget, a.Renders, a.BestDist)
 	}
 }
 
 func TestRunSeedChangesSearch(t *testing.T) {
-	a, b := runSmall(1, 1200), runSmall(2, 1200)
-	if bytes.Equal(SysexBulkDumpMultiple(a.Top), SysexBulkDumpMultiple(b.Top)) {
-		t.Error("different seeds gave identical results; the seed is not reaching the search")
+	for _, steps := range [][]string{nil, olderSteps} {
+		a, b := runSmall(steps, 1, 1200), runSmall(steps, 2, 1200)
+		if bytes.Equal(SysexBulkDumpMultiple(a.Top), SysexBulkDumpMultiple(b.Top)) {
+			t.Errorf("steps %v: different seeds gave identical results; the seed is not reaching the search", steps)
+		}
 	}
 }

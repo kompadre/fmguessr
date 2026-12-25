@@ -48,8 +48,14 @@ func climbKnobs(voice []byte, release bool) []climbKnob {
 // each batch. Knobs of an FM patch depend on each other, so one at a time gets stuck early. The
 // size of the changes adapts to whether they still help. c must have been scored.
 func groupClimb(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, rng *rand.Rand) *Candidate {
+	best, _ := climbOn(ctx, eval, c, rounds, 1, rng)
+	return best
+}
+
+// climbOn is groupClimb for a climb with breaks: it takes and returns the size of the changes.
+func climbOn(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, size float64, rng *rand.Rand) (*Candidate, float64) {
 	const batch = 48
-	best, size := c.Copy(), 1.0
+	best := c.Copy()
 	for round := 0; round < rounds && ctx.Err() == nil; round++ {
 		voice := best.Encode()
 		knobs := climbKnobs(voice, eval.hearsRelease())
@@ -83,5 +89,5 @@ func groupClimb(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, 
 			size = math.Max(0.15, size*0.85)
 		}
 	}
-	return best
+	return best, size
 }

@@ -43,7 +43,7 @@ type Config struct {
 	// Cancel or set deadline to stop matching early.
 	Ctx context.Context
 
-	// Steps limits the pipeline to the named steps, in pipeline order (nil = all).
+	// Steps names the steps to run, in pipeline order (nil = defaultSteps).
 	Steps []string
 
 	// OnStep, if set, is called after every step, failed ones included.
@@ -63,6 +63,7 @@ type StepReport struct {
 	Before, After float64   // best fitness; math.MaxFloat64 = nothing found yet
 	Gate          time.Duration // when the key is let go, as far as known after the step; 0 = held
 	Best          Candidate // best patch after the step
+	Note          string    // how it got there, if the step says so
 	Err           error     // the step failed and contributed nothing
 }
 
@@ -162,10 +163,14 @@ func loadCodebooksOnce(codebookPath string, verbose bool) loadedCodebooks {
 	return cb
 }
 
-// Run executes the matching pipeline: codebook search → pair search → movement →
-// NN prediction → NN refinement → beam search → CSPOA → classifier → GA →
-// hill climbing. Each step is a Matcher that returns
-// partial results reconciled into a shared ResultsCohort.
+// defaultSteps is what finds the best patches for the renders it takes. The benchmark gave the
+// other steps no part in that: with the same number of renders, these beat all of the older ones
+// together on 37 of 40 sounds. Those run only when Config.Steps names them.
+var defaultSteps = []string{"CodebookSearch", "PairSearch", "Movement", "Isles"}
+
+// Run executes the matching pipeline: codebook search → pair search → movement → isles, or
+// whatever Config.Steps names. Each step is a Matcher that returns partial results reconciled
+// into a shared ResultsCohort.
 func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	runStart = time.Now()
 
@@ -233,10 +238,11 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		{&ClassifierStep{}, 45},
 		{&GAStep{}, 50},
 		{&HillClimbStep{}, 80},
+		{&Isles{}, 25},
+		{&RandomSearch{}, 50},
 	}
-
-	if slices.Contains(cfg.Steps, "RandomSearch") {
-		steps = append(steps, stepDef{&RandomSearch{}, 50})
+	if cfg.Steps == nil {
+		cfg.Steps = defaultSteps
 	}
 
 	bestFitness := func() float64 {
@@ -247,7 +253,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	}
 
 	for _, sd := range steps {
-		if cfg.Steps != nil && !slices.Contains(cfg.Steps, sd.matcher.Name()) {
+		if !slices.Contains(cfg.Steps, sd.matcher.Name()) {
 			continue
 		}
 		reportProgress(cfg, sd.startPct, fmt.Sprintf("Running: %s", sd.matcher.Name()))
@@ -273,6 +279,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 					Elapsed: time.Since(start),
 					Before:  before,
 					Gate:    eval.Gate,
+					Note:    result.Note,
 					After:   bestFitness(),
 					Best:    cohort.Best,
 					Err:     result.Err,

@@ -32,7 +32,7 @@ const (
 
 // steadyFeedback lowers the feedback of a voice of pairs until it is stable at this note.
 func steadyFeedback(voice []byte, note uint8) {
-	if voice[110] != pairAlgorithm || voice[15]&1 != 0 { // other algorithm, or op 6 at a fixed pitch
+	if voice[110] != pairAlgorithm && voice[110] != twoPairsAlgorithm || voice[15]&1 != 0 { // other algorithm, or op 6 at a fixed pitch
 		return
 	}
 	ratio := float64(voice[15] >> 1)

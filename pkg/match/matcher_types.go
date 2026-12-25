@@ -34,6 +34,7 @@ type MatcherState struct {
 	BeamResult    *PatchEvolution      // beam search result, populated by BeamSearch
 	SeenBefore    bool                  // codebook match found with dist <= 1e-3
 	BestMatch     *CodebookMatchDetails // best codebook match metadata
+	PairSets      []*Candidate          // what PairSearch found, best first
 }
 
 type MatcherInput struct {
@@ -51,6 +52,7 @@ type MatcherResult struct {
 	Cohort      ResultsCohort
 	EarlyReturn bool
 	Err         error
+	Note        string     // how the step got there, for reports
 	Eval        *Evaluator // replaces the shared one: the step found out when the key was let go
 }
 

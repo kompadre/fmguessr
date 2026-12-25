@@ -51,6 +51,7 @@ type Row struct {
 	Gate    float64  `json:"gate,omitempty"`    // seconds until the key is let go; absent = held
 	Verdict *Verdict `json:"verdict,omitempty"` // absent if the step did not change the best patch
 	Patch   string   `json:"patch,omitempty"`   // best patch so far, base64
+	Info    string   `json:"info,omitempty"`    // what the step says about its result
 	Error   string   `json:"error,omitempty"`
 }
 
@@ -198,6 +199,7 @@ func runOne(base Row, p *prepared, v Variant, j *judge, codebook, model string) 
 		r := base
 		r.Step, r.Renders, r.Millis = s.Name, s.Renders, s.Elapsed.Milliseconds()
 		r.Before, r.After, r.Gate = finite(s.Before), finite(s.After), s.Gate.Seconds()
+		r.Info = s.Note
 		if s.Err != nil {
 			r.Error = s.Err.Error()
 		}
@@ -224,7 +226,11 @@ func runOne(base Row, p *prepared, v Variant, j *judge, codebook, model string) 
 	return append(rows, r), nil
 }
 
-var defaultSteps = []string{"CodebookSearch", "PairSearch", "Movement", "NNPredict", "NNRefine", "GAStep", "HillClimbStep"}
+var defaultSteps = []string{"CodebookSearch", "PairSearch", "Movement", "Isles"}
+
+// otherSteps are off by default and run only in "only-" variants. The default was once
+// only-CodebookSearch+PairSearch+Movement+NNPredict+NNRefine+GAStep+HillClimbStep.
+var otherSteps = []string{"NNPredict", "NNRefine", "GAStep", "HillClimbStep"}
 
 func parseVariant(name string, v Variant) (Variant, error) {
 	v.Name = name
@@ -254,8 +260,8 @@ func parseVariant(name string, v Variant) (Variant, error) {
 	case strings.HasPrefix(name, "only-"):
 		v.Steps = strings.Split(strings.TrimPrefix(name, "only-"), "+")
 		for _, s := range v.Steps {
-			if !slices.Contains(defaultSteps, s) {
-				return v, fmt.Errorf("variant %q: no step %q (have %s)", name, s, strings.Join(defaultSteps, ", "))
+			if known := append(slices.Clone(defaultSteps), otherSteps...); !slices.Contains(known, s) {
+				return v, fmt.Errorf("variant %q: no step %q (have %s)", name, s, strings.Join(known, ", "))
 			}
 		}
 		return v, nil

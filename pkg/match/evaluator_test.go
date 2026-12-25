@@ -47,7 +47,7 @@ func TestFitnessBatchReplacesInheritedScores(t *testing.T) {
 
 // The distances we report must be those of the patches we export.
 func TestReportedDistancesMatchExportedPatches(t *testing.T) {
-	res := runSmall(3, 1200)
+	res := runSmall(nil, 3, 1200)
 	target := NormalizeRMS(TrimOrPad(RenderCandidate(DecodeVoicePatch(epiano), 48, 500*time.Millisecond), RenderSampleRate/2))
 	eval := NewEvaluator(target, ExtractFeatures(target, RenderSampleRate).TargetRMS, 55, 500*time.Millisecond)
 	if res.BestDist != res.Top[0].Fitness {
