@@ -61,6 +61,7 @@ type StepReport struct {
 	Renders       int
 	Elapsed       time.Duration
 	Before, After float64   // best fitness; math.MaxFloat64 = nothing found yet
+	Gate          time.Duration // when the key is let go, as far as known after the step; 0 = held
 	Best          Candidate // best patch after the step
 	Err           error     // the step failed and contributed nothing
 }
@@ -82,6 +83,7 @@ type Result struct {
 	Best        *Candidate
 	BestDist    float64
 	Renders     int          // Synth renders used by this run
+	Gate        time.Duration // When the key is let go in the target (0 = held)
 	Top         []*Candidate // Top 32 candidates for .syx export
 	TimbralTop5 []*Candidate // Top 5 by static timbre distance (deduplicated)
 	FullTop5    []*Candidate // Top 5 by temporal distance (deduplicated)
@@ -194,7 +196,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 		}
 	}
 	eval := NewEvaluator(target, targetRMS, cfg.MIDINote, cfg.RenderDur)
-	eval.Gate = gate
+	eval.Gate, eval.End = gate, gate // until a step hears an earlier release
 	eval.clean = !isNoisy(eval.Target, cfg.MIDINote)
 	if features.Bend != [8]byte{} {
 		if eval.bend = newUnbender(features.Bend, len(eval.Target)); eval.bend != nil {
@@ -270,6 +272,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 					Renders: int(meter.used.Load() - rendersBefore),
 					Elapsed: time.Since(start),
 					Before:  before,
+					Gate:    eval.Gate,
 					After:   bestFitness(),
 					Best:    cohort.Best,
 					Err:     result.Err,
@@ -285,6 +288,10 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 			continue
 		}
 
+		if result.Eval != nil {
+			eval = result.Eval
+			rescore(ctx, eval, &cohort, &state)
+		}
 		cohort.Reconcile(scoreCohort(ctx, eval, result.Cohort))
 		report()
 
@@ -298,6 +305,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 
 	result := finalize(ctx, &cohort, &state, eval, cfg)
 	result.Renders = int(meter.used.Load())
+	result.Gate = eval.Gate
 	return result
 }
 

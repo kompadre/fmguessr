@@ -62,8 +62,14 @@ func pairPatch(ops [6]pairOp, feedback uint8) *Candidate {
 
 // pairSearch is the target as the pairs get to see it: with its pitch envelope undone.
 type pairSearch struct {
-	eval   *Evaluator
-	steady *soundTarget
+	eval    *Evaluator
+	steady  *soundTarget
+	tunings []*pairTuning // rendered on first use
+}
+
+// releasedAt returns a search that lets the key go at another time.
+func (s *pairSearch) releasedAt(gate time.Duration) *pairSearch {
+	return &pairSearch{eval: s.eval.releasedAt(gate), steady: s.steady, tunings: s.tunings}
 }
 
 func newPairSearch(eval *Evaluator) *pairSearch {
@@ -94,7 +100,7 @@ func (s *pairSearch) unbent(audio []float64) [][]float64 {
 
 // patch is pairsToPatch plus the pitch envelope.
 func (s *pairSearch) patch(pairs []pairFit) (*Candidate, []pairFit) {
-	c, played := pairsToPatch(pairs, s.eval.sound.bands.hop)
+	c, played := pairsToPatch(pairs, s.eval.sound.bands.hop, s.release())
 	c = s.tame(c)
 	if s.eval.bend != nil && !s.eval.bend.hidden {
 		c = withPitchEnv(c, s.eval.bend.env)
@@ -118,19 +124,30 @@ func withPitchEnv(c *Candidate, env [8]byte) *Candidate {
 	return DecodeVoicePatch(voice)
 }
 
-// target is the part that pairs are fitted to: up to the key release.
+// target is the part that pairs are fitted to: as long as it sounds.
 func (s *pairSearch) target() [][]float64 {
 	target := s.steady.spec
-	if gate := s.eval.Gate; gate > 0 {
-		target = target[:min(len(target), int(gate.Seconds()*RenderSampleRate)/s.steady.bands.hop+1)]
+	if end := s.eval.End; end > 0 {
+		target = target[:min(len(target), int(end.Seconds()*RenderSampleRate)/s.steady.bands.hop+1)]
 	}
 	return target
+}
+
+// release returns the sample at which the key is let go, or 0 if that is not heard.
+func (s *pairSearch) release() int {
+	if !s.eval.hearsRelease() {
+		return 0
+	}
+	return int(s.eval.Gate.Seconds() * RenderSampleRate)
 }
 
 // candidates returns patches made of one, two and three pairs, and the pairs behind each.
 func (s *pairSearch) candidates(ctx context.Context) ([]*Candidate, [][]pairFit) {
 	target := s.target()
-	tunings := s.renderTunings(ctx)
+	if s.tunings == nil {
+		s.tunings = s.renderTunings(ctx)
+	}
+	tunings := s.tunings
 	if ctx.Err() != nil {
 		return nil, nil
 	}
@@ -286,8 +303,8 @@ func bestPairs(target [][]float64, tunings []*pairTuning, feedbackUsed bool, n i
 }
 
 // pairsToPatch also returns the curves the patch really plays: DX7 envelopes cannot follow
-// every curve.
-func pairsToPatch(pairs []pairFit, hop int) (*Candidate, []pairFit) {
+// every curve. release is the sample at which the key is let go, 0 = never.
+func pairsToPatch(pairs []pairFit, hop, release int) (*Candidate, []pairFit) {
 	played := make([]pairFit, len(pairs))
 	loudest := 1e-9
 	for _, p := range pairs {
@@ -325,14 +342,14 @@ func pairsToPatch(pairs []pairFit, hop int) (*Candidate, []pairFit) {
 			modDB[i] = math.Max(-60, math.Min(0, p.level[i]-brightest)*levelStepDB)
 			modWeight[i] = g/peak + 0.01
 		}
-		modulator := pairOp{coarse: p.tuning.modulator, level: uint8(brightest), env: fitEnvelope(modDB, modWeight, hop)}
+		modulator := pairOp{coarse: p.tuning.modulator, level: uint8(brightest), env: fitEnvelope(modDB, modWeight, hop, release, true)}
 		level := math.Max(0, math.Round(99+20*math.Log10(peak/loudest)/levelStepDB))
-		carrier := pairOp{coarse: p.tuning.carrier, level: uint8(level), env: fitEnvelope(gainDB, gainWeight, hop)}
+		carrier := pairOp{coarse: p.tuning.carrier, level: uint8(level), env: fitEnvelope(gainDB, gainWeight, hop, release, false)}
 		ops[at], ops[at+1] = modulator, carrier
 
 		real := pairFit{tuning: p.tuning, gain: make([]float64, n), level: make([]float64, n)}
-		simulateEnvelope(carrier.env, real.gain, hop)
-		simulateEnvelope(modulator.env, real.level, hop)
+		simulateEnvelope(carrier.env, real.gain, hop, release)
+		simulateEnvelope(modulator.env, real.level, hop, release)
 		for i := range real.gain {
 			real.gain[i] = math.Pow(10, (real.gain[i]+(level-99)*levelStepDB)/20)
 			real.level[i] = math.Max(0, brightest+real.level[i]/levelStepDB)
@@ -342,11 +359,12 @@ func pairsToPatch(pairs []pairFit, hop int) (*Candidate, []pairFit) {
 	return pairPatch(ops, feedback), played
 }
 
-// fitEnvelope finds the DX7 envelope closest to a curve in dB (0 = peak).
-func fitEnvelope(curve, weights []float64, hop int) [8]uint8 {
+// fitEnvelope finds the DX7 envelope closest to a curve in dB (0 = peak). After the key release
+// a modulator may also come in, but a carrier has to fade out: it would never fall silent.
+func fitEnvelope(curve, weights []float64, hop, release int, modulator bool) [8]uint8 {
 	sim := make([]float64, len(curve))
 	cost := func(env [8]uint8) float64 {
-		simulateEnvelope(env, sim, hop)
+		simulateEnvelope(env, sim, hop, release)
 		sum := 0.0
 		for i, v := range curve {
 			d := sim[i] - v
@@ -370,10 +388,28 @@ func fitEnvelope(curve, weights []float64, hop int) [8]uint8 {
 			}
 		}
 	}
+	knobs := []int{0, 1, 2, 4, 5, 6}
+	if release > 0 {
+		start, levels := best, []uint8{0}
+		knobs = append(knobs, 3)
+		if modulator {
+			levels = []uint8{0, 70, 90}
+			knobs = append(knobs, 7)
+		}
+		for _, r4 := range []uint8{99, 75, 45, 30, 15} {
+			for _, l4 := range levels {
+				env := start
+				env[3], env[7] = r4, l4
+				if c := cost(env); c < bestCost {
+					best, bestCost = env, c
+				}
+			}
+		}
+	}
 	for step := 16; step > 0; step /= 2 {
 		for improved := true; improved; {
 			improved = false
-			for _, i := range []int{0, 1, 2, 4, 5, 6} {
+			for _, i := range knobs {
 				for _, delta := range []int{-step, step} {
 					env := best
 					env[i] = uint8(min(99, max(0, int(env[i])+delta)))
@@ -389,9 +425,9 @@ func fitEnvelope(curve, weights []float64, hop int) [8]uint8 {
 
 var lowLevels = [20]int{0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46}
 
-// simulateEnvelope mirrors external/msfa/env.cc for a held key: the level in dB below maximum at
-// every hop, for an operator at full output level.
-func simulateEnvelope(env [8]uint8, out []float64, hop int) {
+// simulateEnvelope mirrors external/msfa/env.cc: the level in dB below maximum at every hop, for an
+// operator at full output level. release is the sample at which the key is let go, 0 = never.
+func simulateEnvelope(env [8]uint8, out []float64, hop, release int) {
 	const (
 		block   = 64
 		doubled = 1 << 24 // level units per 6 dB
@@ -412,10 +448,15 @@ func simulateEnvelope(env [8]uint8, out []float64, hop int) {
 	}
 	level, stage, blocks := 0, 0, 0
 	goal, inc := target(0), rate(0)
-	rising := goal > level
+	rising, released := goal > level, false
 	for i := range out {
 		for ; blocks*block <= i*hop; blocks++ {
-			if stage == 3 {
+			if release > 0 && stage < 4 && !released && blocks*block >= release {
+				released, stage = true, 3
+				goal, inc = target(3), rate(3)
+				rising = goal > level
+			}
+			if stage == 4 || stage == 3 && !released {
 				continue
 			}
 			if rising {

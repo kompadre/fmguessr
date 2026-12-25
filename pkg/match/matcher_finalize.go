@@ -61,7 +61,8 @@ func finalize(
 	// Calibration changes the patches, so score what is actually exported, then re-rank.
 	countRenders(ctx, len(topN))
 	for _, c := range topN {
-		c.CalibrateCarrierLevels(eval.TargetRMS, cfg.MIDINote, eval.held())
+		_, rawRMS := eval.render(c)
+		c.CalibrateCarrierLevels(eval.TargetRMS, rawRMS)
 	}
 	eval.ScoreViews(ctx, topN)
 	sort.SliceStable(topN, func(i, j int) bool {

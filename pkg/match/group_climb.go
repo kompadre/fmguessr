@@ -18,7 +18,8 @@ func (k climbKnob) add(voice []byte, delta int) {
 	voice[k.at] = voice[k.at]&^byte(k.mask<<k.shift) | byte(v<<k.shift)
 }
 
-func climbKnobs(voice []byte) []climbKnob {
+// climbKnobs lists what may change. What happens after the key release only counts if it is heard.
+func climbKnobs(voice []byte, release bool) []climbKnob {
 	knobs := []climbKnob{{at: 111, mask: 7, max: 7, spread: 1}} // feedback
 	for op := 0; op < 6; op++ {
 		base := op * 17
@@ -27,6 +28,12 @@ func climbKnobs(voice []byte) []climbKnob {
 		}
 		for _, i := range []int{0, 1, 2, 4, 5, 6, 14} { // envelope rates and levels, output level
 			knobs = append(knobs, climbKnob{at: base + i, mask: 127, max: 99, spread: 8})
+		}
+		if release {
+			knobs = append(knobs, climbKnob{at: base + 3, mask: 127, max: 99, spread: 8})
+			if !IsCarrier(voice[110], op) { // a carrier would never fall silent
+				knobs = append(knobs, climbKnob{at: base + 7, mask: 127, max: 99, spread: 8})
+			}
 		}
 		knobs = append(knobs,
 			climbKnob{at: base + 16, mask: 127, max: 99, spread: 2},          // fine tuning
@@ -45,7 +52,7 @@ func groupClimb(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, 
 	best, size := c.Copy(), 1.0
 	for round := 0; round < rounds && ctx.Err() == nil; round++ {
 		voice := best.Encode()
-		knobs := climbKnobs(voice)
+		knobs := climbKnobs(voice, eval.hearsRelease())
 		cands := make([]*Candidate, batch)
 		for i := range cands {
 			v := append([]byte(nil), voice...)

@@ -21,7 +21,8 @@ const (
 	minVibratoCents = 2
 	minTremoloFit   = 0.3
 	minTremoloDB    = 1
-	minTremoloRate  = 2.5 // slower swells are envelopes
+	minTremoloRate  = 2.5  // slower swells are envelopes
+	minPitchRelease = 0.05 // by how much a pitch move on release must improve the score: it is rare
 )
 
 func (s *Movement) Run(ctx context.Context, in MatcherInput) MatcherResult {
@@ -61,6 +62,12 @@ func addMovement(ctx context.Context, eval *Evaluator, c *Candidate, m movement)
 	if eval.bend != nil && !eval.bend.hidden {
 		try([][]byte{withPitchEnv(c, eval.bend.env).Encode()})
 	}
+	if v := best.Encode(); eval.hearsRelease() && string(v[voicePitchRates:voicePitchRates+8]) == string(InitVoice().Encode()[voicePitchRates:voicePitchRates+8]) {
+		steady := best
+		if try(pitchReleases(v)); best.Fitness > (1-minPitchRelease)*steady.Fitness {
+			best = steady
+		}
+	}
 	bent := best
 	if v, ok := findVibrato(m); ok {
 		try(v.voices(best.Encode()))
@@ -71,6 +78,20 @@ func addMovement(ctx context.Context, eval *Evaluator, c *Candidate, m movement)
 		try(tremoloVoices(best, l.rate, hasVibrato))
 	}
 	return best
+}
+
+// pitchReleases lets the pitch move away when the key is let go. The last level of the envelope is
+// also where the next note starts, so the first stage has to be instant.
+func pitchReleases(voice []byte) [][]byte {
+	var out [][]byte
+	for _, level := range []uint8{38, 42, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56, 58, 62} {
+		for _, rate := range []uint8{99, 75, 50, 25} {
+			v := append([]byte(nil), voice...)
+			copy(v[voicePitchRates:], []byte{99, 99, 99, rate, 50, 50, 50, level})
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // vibrato holds the LFO settings that move the pitch like the target.

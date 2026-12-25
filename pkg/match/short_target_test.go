@@ -40,7 +40,7 @@ func TestShortNoteMatchesItself(t *testing.T) {
 	raw := TrimOrPad(RenderCandidateWithGate(c, 60, gate, dur), 2*RenderSampleRate)
 	eval := NewEvaluator(NormalizeRMS(raw), CalcRMS(raw[:RenderSampleRate*3/10]), 60, dur)
 	held := eval.Fitness(context.Background(), c)
-	eval.Gate = gate
+	eval.Gate, eval.End = gate, gate
 	if got := eval.Fitness(context.Background(), c); got > 1e-6 || held < 0.05 {
 		t.Errorf("released with the target: %.4f (want 0); held throughout: %.4f", got, held)
 	}

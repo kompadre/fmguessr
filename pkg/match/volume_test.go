@@ -58,7 +58,7 @@ func TestCalibrateCarrierLevels(t *testing.T) {
 	rmsBefore := match.CalcRMS(audioBefore)
 
 	// Calibrate carrier levels
-	cand.CalibrateCarrierLevels(targetRMS, 69, dur)
+	cand.CalibrateCarrierLevels(targetRMS, match.CalcRMS(match.RenderCandidate(cand, 69, dur)))
 
 	// Measure RMS after calibration
 	audioAfter := match.RenderCandidate(cand, 69, dur)

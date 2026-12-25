@@ -40,7 +40,7 @@ func steadyFeedback(voice []byte, note uint8) {
 		ratio = 0.5
 	}
 	hz := noteHz(note) * ratio * (1 + float64(voice[16])/100)
-	level := float64(voice[14]) - float64(99-max(voice[4], voice[5], voice[6]))
+	level := float64(voice[14]) - float64(99-max(voice[4], voice[5], voice[6], voice[7]))
 	for fb := voice[111] & 7; fb > 3 && level > unstableLevel(hz, fb)-feedbackMargin; fb-- {
 		voice[111]--
 	}

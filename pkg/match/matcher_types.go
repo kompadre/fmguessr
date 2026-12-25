@@ -51,11 +51,25 @@ type MatcherResult struct {
 	Cohort      ResultsCohort
 	EarlyReturn bool
 	Err         error
+	Eval        *Evaluator // replaces the shared one: the step found out when the key was let go
 }
 
 type Matcher interface {
 	Name() string
 	Run(ctx context.Context, in MatcherInput) MatcherResult
+}
+
+// rescore brings what earlier steps found up to date with a new evaluator.
+func rescore(ctx context.Context, eval *Evaluator, cohort *ResultsCohort, state *MatcherState) {
+	var cands []*Candidate
+	if cohort.Best != EmptyCandidate {
+		cands = append(cands, &cohort.Best)
+	}
+	for _, c := range state.KNNMap {
+		cands = append(cands, c)
+	}
+	eval.ScoreViews(ctx, cands)
+	*cohort = scoreCohort(ctx, eval, *cohort)
 }
 
 // scoreCohort scores everything a step returned on every view and lets each candidate compete

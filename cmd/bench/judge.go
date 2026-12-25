@@ -29,7 +29,7 @@ type prepared struct {
 	cents    float64
 
 	heard []float64     // retuned to the note and cut to what was recorded
-	gate  time.Duration // key release
+	gate  time.Duration // when it falls silent
 }
 
 func loadTarget(path string, note int) (*prepared, error) {
@@ -60,9 +60,14 @@ func loadTarget(path string, note int) (*prepared, error) {
 	return p, nil
 }
 
-// play renders a patch the way the target was played.
-func (p *prepared) play(c *match.Candidate) []float64 {
-	audio := match.RenderCandidateWithGate(c, uint8(p.note), p.gate, targetDur)
+// play renders a patch the way the target was played. released is when the matcher heard the key
+// being let go, 0 = not.
+func (p *prepared) play(c *match.Candidate, released time.Duration) []float64 {
+	gate := p.gate
+	if released > 0 {
+		gate = min(gate, released)
+	}
+	audio := match.RenderCandidateWithGate(c, uint8(p.note), gate, targetDur)
 	return match.TrimOrPad(audio, len(p.heard))
 }
 
@@ -73,8 +78,8 @@ type judge struct {
 
 // verdict compares a patch with the target. Both are aligned at their onset first, so how much
 // lead-in a recording happens to have does not count.
-func (j *judge) verdict(p *prepared, c *match.Candidate) (Verdict, error) {
-	return j.compare(p.heard, p.play(c))
+func (j *judge) verdict(p *prepared, c *match.Candidate, released time.Duration) (Verdict, error) {
+	return j.compare(p.heard, p.play(c, released))
 }
 
 func (j *judge) compare(target, cand []float64) (Verdict, error) {

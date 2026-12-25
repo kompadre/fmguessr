@@ -144,7 +144,8 @@ See [API.md in openpatches](https://github.com/kompadre/openpatches/blob/main/AP
 target.wav
   ├─→ Matcher Pipeline (10 steps, each reconciled into ResultsCohort):
   │     1. CodebookSearch    — dual KNN (fingerprint + timbre)
-  │     2. PairSearch        — up to three carrier+modulator pairs, fitted slice by slice
+  │     2. PairSearch        — up to three carrier+modulator pairs, fitted slice by slice;
+  │                             finds out when the key was let go
   │     3. Movement          — pitch envelope, vibrato and tremolo measured on the target
   │     4. NNPredict         — MLP probe predictor
   │     5. NNRefine          — LiveOptimizer + DiffOptimizer on best NN

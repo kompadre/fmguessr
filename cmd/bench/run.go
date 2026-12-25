@@ -48,6 +48,7 @@ type Row struct {
 	Millis  int64    `json:"ms"`
 	Before  *float64 `json:"before,omitempty"` // search fitness; absent = nothing found yet
 	After   *float64 `json:"after,omitempty"`
+	Gate    float64  `json:"gate,omitempty"`    // seconds until the key is let go; absent = held
 	Verdict *Verdict `json:"verdict,omitempty"` // absent if the step did not change the best patch
 	Patch   string   `json:"patch,omitempty"`   // best patch so far, base64
 	Error   string   `json:"error,omitempty"`
@@ -196,14 +197,14 @@ func runOne(base Row, p *prepared, v Variant, j *judge, codebook, model string) 
 	for _, s := range steps {
 		r := base
 		r.Step, r.Renders, r.Millis = s.Name, s.Renders, s.Elapsed.Milliseconds()
-		r.Before, r.After = finite(s.Before), finite(s.After)
+		r.Before, r.After, r.Gate = finite(s.Before), finite(s.After), s.Gate.Seconds()
 		if s.Err != nil {
 			r.Error = s.Err.Error()
 		}
 		if r.After != nil {
 			patch := base64.StdEncoding.EncodeToString(s.Best.Encode())
 			if patch != lastPatch {
-				verdict, err := j.verdict(p, &s.Best)
+				verdict, err := j.verdict(p, &s.Best, s.Gate)
 				if err != nil {
 					return nil, err
 				}
@@ -212,13 +213,13 @@ func runOne(base Row, p *prepared, v Variant, j *judge, codebook, model string) 
 		}
 		rows = append(rows, r)
 	}
-	verdict, err := j.verdict(p, result.Best)
+	verdict, err := j.verdict(p, result.Best, result.Gate)
 	if err != nil {
 		return nil, err
 	}
 	r := base
 	r.Step, r.Renders, r.Millis = finalStep, result.Renders, elapsed.Milliseconds()
-	r.After, r.Verdict = &result.BestDist, &verdict
+	r.After, r.Verdict, r.Gate = &result.BestDist, &verdict, result.Gate.Seconds()
 	r.Patch = base64.StdEncoding.EncodeToString(result.Best.Encode())
 	return append(rows, r), nil
 }

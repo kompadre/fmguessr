@@ -225,6 +225,9 @@ func (s *Server) processJob(job *Job) {
 	result := match.Run(targetNorm, features, matchCfg)
 
 	gateDur := time.Duration(features.GateMs * float64(time.Millisecond))
+	if result.Gate > 0 {
+		gateDur = result.Gate
+	}
 
 	// Export .syx bulk dump containing top 32 matches
 	syxPath := filepath.Join(jobDir, "bank.syx")

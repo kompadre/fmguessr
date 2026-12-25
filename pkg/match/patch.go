@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
-	"time"
 )
 
 const (
@@ -769,15 +768,10 @@ func MuteOperator(c *Candidate, opIdx int) {
 	c.Ops[opIdx].Rate4 = 0
 }
 
-// CalibrateCarrierLevels boosts carrier operator OutputLevel settings so that the candidate's
-// native rendered RMS matches rawTargetRMS.
-func (c *Candidate) CalibrateCarrierLevels(rawTargetRMS float64, note uint8, dur time.Duration) {
-	if rawTargetRMS < 1e-4 {
-		return
-	}
-	audio := RenderCandidate(c, note, dur)
-	candRMS := CalcRMS(audio)
-	if candRMS < 1e-6 {
+// CalibrateCarrierLevels boosts carrier operator OutputLevel settings so that the candidate,
+// which plays at candRMS, gets as loud as rawTargetRMS.
+func (c *Candidate) CalibrateCarrierLevels(rawTargetRMS, candRMS float64) {
+	if rawTargetRMS < 1e-4 || candRMS < 1e-6 {
 		return
 	}
 

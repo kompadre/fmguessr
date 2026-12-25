@@ -25,7 +25,7 @@ func TestSimulatedEnvelopeMatchesEngine(t *testing.T) {
 		audio := RenderCandidate(pairPatch([6]pairOp{{1, 0, held}, {1, 99, env}}, 0), 84, 2*time.Second)
 		full := CalcRMS(RenderCandidate(pairPatch([6]pairOp{{1, 0, held}, {1, 99, held}}, 0), 84, 2*time.Second)[hop : 20*hop])
 		sim := make([]float64, 80)
-		simulateEnvelope(env, sim, hop)
+		simulateEnvelope(env, sim, hop, 0)
 		for i := 8; i < 79; i++ { // past the attack, which moves too fast to compare by frame
 			got := 20 * math.Log10(CalcRMS(audio[i*hop-hop/2:i*hop+hop/2])/full+1e-9)
 			if got > -45 && math.Abs(got-sim[i]) > 1.5 {
@@ -79,7 +79,7 @@ func TestCorrectPairsFixesLoudness(t *testing.T) {
 		gain[i] *= 0.2 + 0.6*float64(i)/float64(len(gain))
 	}
 	spoiled[0].gain = gain
-	c, _ := pairsToPatch(spoiled, eval.sound.bands.hop)
+	c, _ := pairsToPatch(spoiled, eval.sound.bands.hop, 0)
 	before := eval.Fitness(ctx, c)
 
 	got := newPairSearch(eval).correct(ctx, [][]pairFit{spoiled})[0]
