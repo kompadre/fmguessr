@@ -42,6 +42,8 @@ The pipeline begins with the CodebookSearch step. If a codebook is available, it
 
 The PairSearch step then takes the target apart. It renders a library of carrier and modulator pairs, finds the pair that explains most of the sound, subtracts it, and repeats, up to three pairs. Every short slice of the target chooses its own brightness and loudness, and those curves are turned into DX7 envelopes. The eight most promising patches are then rendered for real, compared with the target slice by slice, and corrected by the difference, up to twelve times each.
 
+The Movement step listens for vibrato and tremolo. It follows the strongest partials of the target through time. If their pitch wobbles together, that is vibrato, and the step simulates the synthesizer's low frequency oscillator to find the speed, depth, delay and waveform that move the pitch the same way. For tremolo it tries a few depths at the measured speed. The result stays only if it brings the best patch closer to the target.
+
 The step also builds a map of the best candidate per algorithm — the closest match for each of the thirty-two DX7 topologies. This map is stored in the shared state so the genetic algorithm can use it later for island seeding.
 
 If the best codebook match has a distance of one ten-thousandth or less, the step declares an exact match and requests early return. The pipeline stops immediately — no need for further optimization.

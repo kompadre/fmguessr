@@ -4,10 +4,10 @@
     "tier": "patch",
     "name": "DESCENT",
     "note": 41,
-    "patch": "a74909ec1a364cc8",
+    "patch": "f0114222859627fb",
     "members": [
-      "a74909ec1a364cc8",
-      "d8380898dd53ff52"
+      "f0114222859627fb",
+      "f7d22ecb2605c25a"
     ]
   },
   {
@@ -26,9 +26,9 @@
     "tier": "patch",
     "name": "CHEAP DDL",
     "note": 51,
-    "patch": "0d6b4aec5b013876",
+    "patch": "35923a6a4880993e",
     "members": [
-      "0d6b4aec5b013876"
+      "35923a6a4880993e"
     ]
   },
   {
@@ -37,9 +37,9 @@
     "name": "CHORUS   2",
     "note": 68,
     "cents": 6,
-    "patch": "f3803db46a5a8d78",
+    "patch": "51da7a823632b1b7",
     "members": [
-      "f3803db46a5a8d78"
+      "51da7a823632b1b7"
     ]
   },
   {
@@ -47,9 +47,9 @@
     "tier": "patch",
     "name": "TRB.MUTE 2",
     "note": 74,
-    "patch": "98b6ab002a2f178c",
+    "patch": "1444337e1b1e9e8f",
     "members": [
-      "98b6ab002a2f178c"
+      "1444337e1b1e9e8f"
     ]
   },
   {
@@ -68,9 +68,9 @@
     "tier": "patch",
     "name": "TPT.MUTE 1",
     "note": 51,
-    "patch": "17085a9426be0ae8",
+    "patch": "a5bb98c37bce0ddc",
     "members": [
-      "17085a9426be0ae8"
+      "a5bb98c37bce0ddc"
     ]
   },
   {
@@ -89,9 +89,9 @@
     "tier": "patch",
     "name": "E. DRUMS 3",
     "note": 44,
-    "patch": "53f5b81fab1e88ba",
+    "patch": "9711c3c72f960c78",
     "members": [
-      "53f5b81fab1e88ba"
+      "9711c3c72f960c78"
     ]
   },
   {
@@ -100,9 +100,9 @@
     "name": "E.GUITAR 2",
     "note": 39,
     "cents": 27,
-    "patch": "e8b5817ccfa14ea4",
+    "patch": "7adec8824d9e425f",
     "members": [
-      "e8b5817ccfa14ea4"
+      "7adec8824d9e425f"
     ]
   },
   {
@@ -110,9 +110,9 @@
     "tier": "patch",
     "name": "Mr.Softee",
     "note": 71,
-    "patch": "3cfea0d34f2f86e3",
+    "patch": "ab438457dad35c1d",
     "members": [
-      "3cfea0d34f2f86e3"
+      "ab438457dad35c1d"
     ]
   },
   {
@@ -131,9 +131,9 @@
     "tier": "patch",
     "name": "BALI GONG",
     "note": 56,
-    "patch": "12bb8239d2d75186",
+    "patch": "53362984d1c3c87d",
     "members": [
-      "12bb8239d2d75186"
+      "53362984d1c3c87d"
     ]
   },
   {
@@ -142,9 +142,9 @@
     "name": "Digi Pad \\",
     "note": 66,
     "cents": 42,
-    "patch": "d92c3f851da6a9eb",
+    "patch": "288eb26e32d06390",
     "members": [
-      "d92c3f851da6a9eb"
+      "288eb26e32d06390"
     ]
   },
   {
@@ -152,9 +152,9 @@
     "tier": "patch",
     "name": "P.EGBRASS2",
     "note": 50,
-    "patch": "09b5f5bd06094b25",
+    "patch": "ca752d39847806e7",
     "members": [
-      "09b5f5bd06094b25"
+      "ca752d39847806e7"
     ]
   },
   {
@@ -163,9 +163,9 @@
     "name": "KC FLute4\\",
     "note": 50,
     "cents": -33,
-    "patch": "234c1ae5d0559ee0",
+    "patch": "9bdc409eeec20741",
     "members": [
-      "234c1ae5d0559ee0"
+      "9bdc409eeec20741"
     ]
   },
   {
@@ -173,10 +173,10 @@
     "tier": "patch",
     "name": "SHIYAMISEN",
     "note": 53,
-    "patch": "0d68c33add66a7c8",
+    "patch": "3d6e6d8d4dcbdb88",
     "members": [
-      "0d68c33add66a7c8",
-      "bc5d4f5a1fa4d0c1"
+      "3d6e6d8d4dcbdb88",
+      "cde45b3292073367"
     ]
   },
   {
@@ -195,9 +195,9 @@
     "tier": "patch",
     "name": "CEMBALO  1",
     "note": 36,
-    "patch": "dfb169984a4ee1af",
+    "patch": "482b6a635ef195cb",
     "members": [
-      "dfb169984a4ee1af"
+      "482b6a635ef195cb"
     ]
   },
   {
@@ -206,9 +206,9 @@
     "name": "Nu Island\\",
     "note": 41,
     "cents": 45,
-    "patch": "5772d9780230597f",
+    "patch": "b03ec7d8f581af07",
     "members": [
-      "5772d9780230597f"
+      "b03ec7d8f581af07"
     ]
   },
   {
@@ -216,9 +216,9 @@
     "tier": "patch",
     "name": "Rock   PNO",
     "note": 37,
-    "patch": "8985a126031a902f",
+    "patch": "72bb13f6ea1885a6",
     "members": [
-      "8985a126031a902f"
+      "72bb13f6ea1885a6"
     ]
   },
   {
@@ -226,9 +226,9 @@
     "tier": "rough",
     "name": "W.BASS   1",
     "note": 36,
-    "patch": "107988cc597bc9fa",
+    "patch": "bcfb3430dc3a9032",
     "members": [
-      "107988cc597bc9fa"
+      "bcfb3430dc3a9032"
     ]
   },
   {
@@ -236,9 +236,9 @@
     "tier": "patch",
     "name": "ChimeClock",
     "note": 45,
-    "patch": "727ceed59918b084",
+    "patch": "a06dd352a33a747b",
     "members": [
-      "727ceed59918b084"
+      "a06dd352a33a747b"
     ]
   },
   {
@@ -247,9 +247,9 @@
     "name": "E.GUITAR 5",
     "note": 58,
     "cents": -11,
-    "patch": "41901c8c2776ca61",
+    "patch": "95a67d8cd003f547",
     "members": [
-      "41901c8c2776ca61"
+      "95a67d8cd003f547"
     ]
   },
   {
@@ -257,9 +257,9 @@
     "tier": "patch",
     "name": "PIPES   3",
     "note": 50,
-    "patch": "a1b8b9c899ce7510",
+    "patch": "dbd628688bce14a2",
     "members": [
-      "a1b8b9c899ce7510"
+      "dbd628688bce14a2"
     ]
   },
   {
@@ -268,9 +268,9 @@
     "name": "VIOLIN   2",
     "note": 50,
     "cents": -48,
-    "patch": "f8d4342bb9a5d9f0",
+    "patch": "fa81e1de5b36f72b",
     "members": [
-      "f8d4342bb9a5d9f0"
+      "fa81e1de5b36f72b"
     ]
   },
   {
@@ -289,9 +289,9 @@
     "name": "KUTABEACH",
     "note": 73,
     "cents": -24,
-    "patch": "45d5dea81aa32083",
+    "patch": "e5c866cc53187e06",
     "members": [
-      "45d5dea81aa32083"
+      "e5c866cc53187e06"
     ]
   },
   {
@@ -310,9 +310,9 @@
     "name": "MuzakBox.7",
     "note": 43,
     "cents": 1,
-    "patch": "3ca471f92e87b1e1",
+    "patch": "95961206d0d1cb00",
     "members": [
-      "3ca471f92e87b1e1"
+      "95961206d0d1cb00"
     ]
   },
   {
@@ -320,9 +320,9 @@
     "tier": "patch",
     "name": "Chorma 6 \\",
     "note": 38,
-    "patch": "8cff399e3d0448a7",
+    "patch": "49c8539e87da81b8",
     "members": [
-      "8cff399e3d0448a7"
+      "49c8539e87da81b8"
     ]
   },
   {
@@ -331,9 +331,9 @@
     "name": "TECH PULSE",
     "note": 54,
     "cents": 39,
-    "patch": "daa64e2ed3ca1a74",
+    "patch": "673d5c7d03cf241c",
     "members": [
-      "daa64e2ed3ca1a74"
+      "673d5c7d03cf241c"
     ]
   },
   {
@@ -341,9 +341,9 @@
     "tier": "patch",
     "name": "Farf Out 2",
     "note": 63,
-    "patch": "6bd57adef5df13f1",
+    "patch": "691e0e9aebf516c1",
     "members": [
-      "6bd57adef5df13f1"
+      "691e0e9aebf516c1"
     ]
   },
   {
@@ -352,10 +352,10 @@
     "name": "T.BL-EXPA",
     "note": 61,
     "cents": 12,
-    "patch": "43c2c80c61716531",
+    "patch": "90520b32e1fd3965",
     "members": [
-      "43c2c80c61716531",
-      "1145851134140a96"
+      "90520b32e1fd3965",
+      "81d7d3b12a02d518"
     ]
   },
   {
@@ -367,7 +367,7 @@
     "members": [
       "8c6434c9388e59ac",
       "73ae5a7c918eacb0",
-      "d8ac96db19b996e5"
+      "745bf2115cac5437"
     ]
   },
   {
@@ -376,9 +376,9 @@
     "name": "DISTORTION",
     "note": 52,
     "cents": -4,
-    "patch": "3c7395af331bbd6a",
+    "patch": "6f10a3e831381efc",
     "members": [
-      "3c7395af331bbd6a"
+      "6f10a3e831381efc"
     ]
   },
   {
@@ -386,9 +386,9 @@
     "tier": "patch",
     "name": "HYMNES KB",
     "note": 67,
-    "patch": "96009eddf9b710f2",
+    "patch": "dcbcd946eb6cbc19",
     "members": [
-      "96009eddf9b710f2"
+      "dcbcd946eb6cbc19"
     ]
   },
   {
@@ -397,9 +397,9 @@
     "name": "ORG-BRS BC",
     "note": 40,
     "cents": 1,
-    "patch": "a1be4e416a3dadf6",
+    "patch": "ab4da8b7dbb3dc19",
     "members": [
-      "a1be4e416a3dadf6"
+      "ab4da8b7dbb3dc19"
     ]
   },
   {
@@ -407,23 +407,23 @@
     "tier": "patch",
     "name": "BRS-CHIME",
     "note": 63,
-    "patch": "701a12e030e16685",
+    "patch": "a555626ac724199b",
     "members": [
-      "5b64a6fcc441fc39",
-      "701a12e030e16685",
-      "3538d7f7eb9f6dd6",
-      "9a511cebfd1574d9",
-      "807ab78423340d71",
-      "34cfa46b6ad8d5a5",
-      "6c4641c4ed4f52aa",
-      "15d1edd785b38b8c",
-      "642431ce47e40fd5",
-      "db323dd263e708c4",
-      "bbdd374f057b2e1e",
+      "76f1381979142763",
+      "a555626ac724199b",
+      "00755262847ec06a",
+      "bbc30811b99b3143",
+      "14da116137c14cae",
+      "0793b9477e0c2d9d",
+      "817ea5006e9bbaeb",
+      "903ba3fe95a33cde",
+      "b7e7bd09e68259e2",
+      "f3cbd4da56dbdf8a",
+      "4691e25190c5e9f0",
       "4d1c77c22fff8236",
-      "8b444b5a80ff9752",
-      "9cf760571f4fe8a0",
-      "f27ce5ab8a818506"
+      "e5ccb291be2db55c",
+      "e5b53156d5e9112b",
+      "c82cb907a65abc42"
     ]
   },
   {
@@ -432,9 +432,9 @@
     "name": "BRASS EN.6",
     "note": 65,
     "cents": 38,
-    "patch": "0b059d5ae8ceebe4",
+    "patch": "ab2dbd0292ac1d8e",
     "members": [
-      "0b059d5ae8ceebe4"
+      "ab2dbd0292ac1d8e"
     ]
   }
 ]

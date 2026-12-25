@@ -160,7 +160,7 @@ func loadCodebooksOnce(codebookPath string, verbose bool) loadedCodebooks {
 	return cb
 }
 
-// Run executes the matching pipeline: codebook search → pair search →
+// Run executes the matching pipeline: codebook search → pair search → movement →
 // NN prediction → NN refinement → beam search → CSPOA → classifier → GA →
 // hill climbing. Each step is a Matcher that returns
 // partial results reconciled into a shared ResultsCohort.
@@ -217,6 +217,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	steps := []stepDef{
 		{&CodebookSearch{}, 0},
 		{&PairSearch{}, 10},
+		{&Movement{}, 18},
 		{&NNPredict{}, 20},
 		{&NNRefine{}, 25},
 		{&BeamSearch{}, 35},

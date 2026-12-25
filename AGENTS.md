@@ -72,13 +72,14 @@ type Matcher interface {
 **Pipeline steps** (in order, each in its own `matcher_*.go` file):
 1. `CodebookSearch` — dual codebook KNN (fingerprint + timbre), populates `State.KNNMap`, `State.SeenBefore`, `State.BestMatch`
 2. `PairSearch` — takes the target apart into up to three carrier+modulator pairs (algorithm 5) and fits their envelopes (`pairs.go`), then renders the best ones and corrects their loudness curves by the difference (`pairs_correct.go`)
-3. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
-4. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
-5. `BeamSearch` — constructive beam search, populates `State.BeamResult`
-6. `CSPOAStep` — progressive operator attachment
-7. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
-8. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
-9. `HillClimbStep` — `groupClimb`: changes random small groups of knobs on the best patch so far
+3. `Movement` — measures vibrato and tremolo on the target (`movement.go`), fits the LFO by simulating it (`lfo.go`) and puts it on the best patch; kept only if the score improves
+4. `NNPredict` — MLP probe predictor, populates `State.NNCandidates`
+5. `NNRefine` — LiveOptimizer + DiffOptimizer on best NN, populates `State.LiveOpt`
+6. `BeamSearch` — constructive beam search, populates `State.BeamResult`
+7. `CSPOAStep` — progressive operator attachment
+8. `ClassifierStep` — ONNX CNN classifier, can early-return on high confidence
+9. `GAStep` — 32-island niche GA → global convergence (uses KNNMap + NNCandidates + BeamResult + LiveOpt for seeding)
+10. `HillClimbStep` — `groupClimb`: changes random small groups of knobs on the best patch so far
 
 **Key types** (`matcher_types.go`):
 - `ResultsCohort` — Best + Timbral[5] + Full[5] (fixed-size arrays, zero-allocation)
