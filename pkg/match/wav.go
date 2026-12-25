@@ -2,6 +2,7 @@ package match
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
@@ -37,7 +38,37 @@ func LoadWav(path string) ([]float64, int, error) {
 	return samples, sampleRate, nil
 }
 
+// holdsFloats tells whether a WAV file's samples are floating point, which the decoder does not
+// say for files with an extensible header. It leaves r at the start.
+func holdsFloats(r io.ReadSeeker) (bool, error) {
+	defer r.Seek(0, io.SeekStart)
+	at := int64(12) // after RIFF, size, WAVE
+	for {
+		var chunk [8 + 26]byte
+		if _, err := r.Seek(at, io.SeekStart); err != nil {
+			return false, err
+		}
+		n, err := io.ReadFull(r, chunk[:])
+		if n < 10 {
+			return false, fmt.Errorf("no format chunk: %w", err)
+		}
+		size := int64(binary.LittleEndian.Uint32(chunk[4:]))
+		if string(chunk[:4]) == "fmt " {
+			format := binary.LittleEndian.Uint16(chunk[8:])
+			if format == 0xFFFE && size >= 26 && n == len(chunk) { // extensible: the format is further in
+				format = binary.LittleEndian.Uint16(chunk[8+24:])
+			}
+			return format == 3, nil
+		}
+		at += 8 + size + size%2
+	}
+}
+
 func decodeWav(r io.ReadSeeker) ([]float64, int, error) {
+	floats, err := holdsFloats(r)
+	if err != nil {
+		return nil, 0, err
+	}
 	dec := wav.NewDecoder(r)
 	buf, err := dec.FullPCMBuffer()
 	if err != nil {
@@ -58,7 +89,9 @@ func decodeWav(r io.ReadSeeker) ([]float64, int, error) {
 		sum := 0.0
 		for ch := 0; ch < numChans; ch++ {
 			sample := buf.Data[i*numChans+ch]
-			if bitDepth == 8 {
+			if floats && bitDepth == 32 { // the decoder hands the bits over as an integer
+				sum += float64(math.Float32frombits(uint32(sample)))
+			} else if bitDepth == 8 {
 				sum += float64(sample-128) / 128.0
 			} else {
 				sum += float64(sample) / maxVal
