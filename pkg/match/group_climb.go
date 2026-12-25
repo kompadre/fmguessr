@@ -58,6 +58,9 @@ func groupClimb(ctx context.Context, eval *Evaluator, c *Candidate, rounds int, 
 				}
 				k.add(v, delta)
 			}
+			if eval.clean {
+				steadyFeedback(v, eval.Note)
+			}
 			cands[i] = DecodeVoicePatch(v)
 		}
 		fits, _ := eval.FitnessBatch(ctx, cands)

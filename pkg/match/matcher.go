@@ -195,6 +195,7 @@ func Run(target []float64, features TargetFeatures, cfg Config) Result {
 	}
 	eval := NewEvaluator(target, targetRMS, cfg.MIDINote, cfg.RenderDur)
 	eval.Gate = gate
+	eval.clean = !isNoisy(eval.Target, cfg.MIDINote)
 	if features.Bend != [8]byte{} {
 		if eval.bend = newUnbender(features.Bend, len(eval.Target)); eval.bend != nil {
 			eval.bend.hidden = features.BendHidden

@@ -95,10 +95,21 @@ func (s *pairSearch) unbent(audio []float64) [][]float64 {
 // patch is pairsToPatch plus the pitch envelope.
 func (s *pairSearch) patch(pairs []pairFit) (*Candidate, []pairFit) {
 	c, played := pairsToPatch(pairs, s.eval.sound.bands.hop)
+	c = s.tame(c)
 	if s.eval.bend != nil && !s.eval.bend.hidden {
 		c = withPitchEnv(c, s.eval.bend.env)
 	}
 	return c, played
+}
+
+// tame keeps the feedback of op 6 stable if the target is clean.
+func (s *pairSearch) tame(c *Candidate) *Candidate {
+	if !s.eval.clean {
+		return c
+	}
+	voice := c.Encode()
+	steadyFeedback(voice, s.eval.Note)
+	return DecodeVoicePatch(voice)
 }
 
 func withPitchEnv(c *Candidate, env [8]byte) *Candidate {
@@ -190,10 +201,10 @@ func (s *pairSearch) renderTunings(ctx context.Context) []*pairTuning {
 			return
 		}
 		t, l := tunings[i/len(pairModLevels)], i%len(pairModLevels)
-		patch := pairPatch([6]pairOp{
+		patch := s.tame(pairPatch([6]pairOp{
 			{coarse: t.modulator, level: pairModLevels[l], env: held},
 			{coarse: t.carrier, level: 99, env: held},
-		}, t.feedback)
+		}, t.feedback))
 		rows := bands.spectra(RenderCandidate(patch, eval.Note, pairRenderDur)[from:to])
 		rows = rows[len(rows)/2-1 : len(rows)/2+2] // the middle, clear of the padding
 		mean, norm := make([]float64, len(weights)), 0.0

@@ -20,6 +20,7 @@ type Evaluator struct {
 
 	sound *soundTarget
 	bend  *unbender // the target's pitch envelope; nil = steady pitch
+	clean bool      // the target has no noise, see steadyFeedback
 
 	// Target side of the per-view scores, built on first use by ScoreViews.
 	viewsOnce sync.Once

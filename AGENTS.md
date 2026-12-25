@@ -121,6 +121,7 @@ type Matcher interface {
 - Pitch: our own detector (`pitch.go`), 15-4500 Hz; pretrained models (CREPE, SwiftF0) cover only about 31-2100 Hz. Sounds above C7 get a key two octaves lower.
 - Pitch drops and rises: call `MeasureBend` (`bend.go`) right after `ExtractFeatures` and before `ResolveNote`. It finds the DX7 pitch envelope the target follows (`Features.Bend`) and makes F0 the pitch the sound settles on. Not part of `ExtractFeatures`, which also makes the codebook fingerprints.
 - Search score: `soundTarget.distance` (`sound_distance.go`) — band spectra over time as the ear gets them (A-weighting at 70% depth, square-root compression, 60 dB range) at the best matching level, plus the loudness error over time, plus a little for the wrong flutter (`flutter.go`: how strongly low, middle and high regions move in loudness and how fast, whatever the timing). `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
+- Feedback (`feedback.go`): strong feedback on op 6 turns chaotic and puts tones between the overtones (a hum or cricket chirp). If the target is clean (`isNoisy` is false, `Evaluator.clean`), `PairSearch` and `HillClimbStep` keep it below the measured limit with `steadyFeedback`; noisy targets need it as their noise source. The other steps don't follow the rule yet.
 
 **GA convergence:**
 - Absolute threshold (0.001), 5-gen patience, min 20 global gens.

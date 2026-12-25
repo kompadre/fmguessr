@@ -112,6 +112,8 @@ The search score compares what the ear gets of both sounds. Each is cut into sho
 
 Two things are added. The first is the average error of the loudness curve, where twenty decibels count as one. The second is flutter: how strongly the low, middle and high parts of the sound move in loudness, and how fast. It ignores the timing, because a tremolo that is half a beat late still sounds right, while a missing one does not. Candidates that play too quietly get a small penalty on top.
 
+One defect is prevented instead of scored. An operator that feeds back into itself too strongly turns chaotic, and adds a hum or a chirp between the overtones. Breath, bow and drum sounds need that as their noise. So the target is checked for noise first, and if it is clean, the pair search and the hill climbing keep the feedback below the point where it breaks up.
+
 The temporal timbre distance uses a specialized spectral representation that captures the median spectrum over time, collapsing vibrato and detune effects, and compares the two representations frame by frame.
 
 
