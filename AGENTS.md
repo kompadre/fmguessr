@@ -50,7 +50,7 @@ bench/work/bench run -smoke     # 10 targets; without -smoke: all 40 dev targets
 bench/work/bench report
 ```
 
-- Judge changes by the report's `spectrum`, `envelope`, `pitch` and `clap` columns, not by `fitness`: the search optimises fitness, so it always improves.
+- Judge changes by the report's `spectrum`, `envelope`, `attack`, `pitch` and `clap` columns, not by `fitness`: the search optimises fitness, so it always improves.
 - `-split test` is locked: only for final claims, never for tuning.
 - Never use the benchmark's codebook or model for real matches, or the full ones in the benchmark.
 
@@ -120,7 +120,7 @@ type Matcher interface {
 - Everything below 20 Hz is inaudible and removed (`RemoveRumble`) from both target and candidate before scoring, pitch detection and judging.
 - Pitch: our own detector (`pitch.go`), 15-4500 Hz; pretrained models (CREPE, SwiftF0) cover only about 31-2100 Hz. Sounds above C7 get a key two octaves lower.
 - Pitch drops and rises: call `MeasureBend` (`bend.go`) right after `ExtractFeatures` and before `ResolveNote`. It finds the DX7 pitch envelope the target follows (`Features.Bend`) and makes F0 the pitch the sound settles on. Not part of `ExtractFeatures`, which also makes the codebook fingerprints.
-- Search score: `soundTarget.distance` (`sound_distance.go`) — band spectra over time as the ear gets them (A-weighting at 70% depth, square-root compression, 60 dB range) at the best matching level, plus the loudness error over time, plus a little for the wrong flutter (`flutter.go`: how strongly low, middle and high regions move in loudness and how fast, whatever the timing). `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
+- Search score: `soundTarget.distance` (`sound_distance.go`) — band spectra over time as the ear gets them (A-weighting at 70% depth, square-root compression, 60 dB range) at the best matching level, plus the loudness error over time, plus a little for the wrong flutter (`flutter.go`: how strongly low, middle and high regions move in loudness and how fast, whatever the timing), plus 0.3 × the difference of the attacks (`attack.go`: the first 100 ms once more, in 12 ms slices and wide bands, up to 10 ms early or late). `Evaluator` adds a small penalty for being too quiet. 0 = identical, around 1 = nothing in common.
 - Feedback (`feedback.go`): strong feedback on op 6 turns chaotic and puts tones between the overtones (a hum or cricket chirp). If the target is clean (`isNoisy` is false, `Evaluator.clean`), `PairSearch` and `HillClimbStep` keep it below the measured limit with `steadyFeedback`; noisy targets need it as their noise source. The other steps don't follow the rule yet.
 - Key release: `Evaluator.Gate` is when the key goes up, `Evaluator.End` when the target falls silent; `hearsRelease` = something still sounds in between. Only then may the search change release rates (R4) and the last level (L4) of modulators. L4 of a carrier must stay 0, or the note never ends. Play results with `Result.Gate`. The weights in `release.go` were trained on codebook patches, so retrain them when changing its bands or windows.
 

@@ -21,6 +21,7 @@ var measures = []struct {
 	{"fitness", func(r Row) *float64 { return r.After }},
 	{"spectrum", func(r Row) *float64 { return &r.Verdict.Spectrum }},
 	{"envelope", func(r Row) *float64 { return &r.Verdict.Envelope }},
+	{"attack", func(r Row) *float64 { return &r.Verdict.Attack }},
 	{"pitch", func(r Row) *float64 { return r.Verdict.PitchCents }},
 	{"clap", func(r Row) *float64 { return r.Verdict.Clap }},
 }

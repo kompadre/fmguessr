@@ -76,6 +76,7 @@ type soundTarget struct {
 	heard   [][]float64 // compressed
 	energy  float64     // sum of squares of heard
 	flutter flutter
+	attack  *attack
 }
 
 // faintest is what the ear still hears next to the loudest cell: -60 dB.
@@ -97,7 +98,9 @@ func compress(x float64) float64 {
 
 func newSoundTarget(target []float64, note uint8) *soundTarget {
 	bands := newSoundBands(note)
-	return soundTargetFrom(bands, bands.spectra(target), loudnessCurve(target))
+	s := soundTargetFrom(bands, bands.spectra(target), loudnessCurve(target))
+	s.attack = newAttack(target, note)
+	return s
 }
 
 func soundTargetFrom(bands soundBands, spec [][]float64, level []float64) *soundTarget {
@@ -151,7 +154,7 @@ func (s *soundTarget) listen() {
 }
 
 // distance compares what the ear gets of both sounds over time, at equal overall level, plus
-// the mean loudness error in units of 20 dB and a little for the wrong flutter.
+// the mean loudness error in units of 20 dB and a little for the wrong flutter and attack.
 // 0 = identical; around 1 = nothing in common.
 func (s *soundTarget) distance(candidate []float64) float64 {
 	spec := s.bands.spectra(candidate)
@@ -182,7 +185,7 @@ func (s *soundTarget) distance(candidate []float64) float64 {
 	for i, v := range loudnessCurve(candidate) {
 		levelErr += math.Abs(v - s.level[i])
 	}
-	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20 + flutterWeight*flutterErr
+	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20 + flutterWeight*flutterErr + attackWeight*s.attack.difference(candidate, s.rms/rms)
 }
 
 // loudnessCurve returns the level every 10 ms, in dB below the loudest moment, down to -50.

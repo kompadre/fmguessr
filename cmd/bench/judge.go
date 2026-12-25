@@ -15,6 +15,7 @@ import (
 type Verdict struct {
 	Spectrum   float64  `json:"spectrum"`              // multi-resolution STFT distance
 	Envelope   float64  `json:"envelope_db"`           // mean loudness error over time, dB
+	Attack     float64  `json:"attack_db"`             // mean error by frequency and time over the first 80 ms, dB
 	PitchCents *float64 `json:"pitch_cents,omitempty"` // nil if the target has no clear pitch
 	Clap       *float64 `json:"clap,omitempty"`        // 1 - cosine similarity of CLAP embeddings
 }
@@ -84,7 +85,7 @@ func (j *judge) verdict(p *prepared, c *match.Candidate, released time.Duration)
 
 func (j *judge) compare(target, cand []float64) (Verdict, error) {
 	target, cand = alignOnsets(match.RemoveRumble(target, rate), match.RemoveRumble(cand, rate))
-	v := Verdict{Spectrum: spectrumDistance(target, cand), Envelope: envelopeError(target, cand)}
+	v := Verdict{Spectrum: spectrumDistance(target, cand), Envelope: envelopeError(target, cand), Attack: attackError(target, cand)}
 
 	// Any plausible reading of the target's pitch will do.
 	want := match.DetectPitchCandidates(target, rate)
@@ -171,6 +172,48 @@ func spectrumDistance(a, b []float64) float64 {
 		}
 	}
 	return total / float64(len(sizes))
+}
+
+// attackError is the mean difference in level over the first 80 ms, by frequency and time, in dB
+// down to 50 dB below the loudest moment of the sound. Bands are half an octave wide.
+func attackError(a, b []float64) float64 {
+	const (
+		size  = 512
+		hops  = 2 * rate * 80 / 1000 / size
+		floor = 1e-5 // energy
+	)
+	bands := func(s []float64) (levels []float64, loudest float64) {
+		mags := stft(append(make([]float64, size/2), s...), size)
+		for t := 0; (t+1)*(size/2+1) <= len(mags); t++ {
+			row := mags[t*(size/2+1) : (t+1)*(size/2+1)]
+			for from := 1.0; from < size/2; {
+				to := math.Max(from+1, from*math.Sqrt2)
+				if from == 1 {
+					from = 0 // everything below the first band
+				}
+				energy := 0.0
+				for k := int(from); k < min(int(to), len(row)); k++ {
+					energy += row[k] * row[k]
+				}
+				if loudest = math.Max(loudest, energy); t < hops {
+					levels = append(levels, energy)
+				}
+				from = to
+			}
+		}
+		return levels, loudest
+	}
+	la, peak := bands(a)
+	lb, _ := bands(b)
+	sum, n := 0.0, 0
+	for i := range min(len(la), len(lb)) {
+		x, y := la[i]/(peak+1e-12), lb[i]/(peak+1e-12)
+		if x > floor || y > floor {
+			sum += math.Abs(10 * math.Log10(math.Max(x, floor)/math.Max(y, floor)))
+			n++
+		}
+	}
+	return sum / float64(max(1, n))
 }
 
 func stft(samples []float64, size int) []float64 {
