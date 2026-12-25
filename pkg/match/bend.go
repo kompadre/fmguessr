@@ -113,6 +113,8 @@ type bend struct {
 	env        [8]byte // voice bytes 102-109
 	flat, bent float64 // likeness along a steady pitch and along the envelope
 	cents      float64 // average distance from the final pitch over the first 300 ms, weighted
+	moving     float64 // weight of the frames in which the pitch moves
+	clear      float64 // likeness in those frames
 }
 
 func bendCurve(env []byte, frames int) []float64 {
@@ -244,6 +246,15 @@ func findBend(m *periodMap) bend {
 		total += m.weight[t]
 	}
 	b.cents /= total + 1e-12
+	_, base := m.follow(curve)
+	for t, w := range m.weight {
+		if math.Abs(curve[t]-curve[n-1]) > 30 {
+			row := base + int(math.Round(curve[t]/bendStep))
+			b.moving += w
+			b.clear += w * float64(m.likeness[t][max(0, min(bendRows-1, row))])
+		}
+	}
+	b.clear /= b.moving + 1e-12
 	return b
 }
 
@@ -251,7 +262,11 @@ const (
 	minBendGain     = 0.3 // share of the unlikeness along a steady pitch that the envelope removes
 	minBendLikeness = 0.5 // below, it is noise
 	minBendCents    = 15
-	maxUnbent       = 4 // how much longer the sound may get with its bend undone
+	// A slide hidden in the breath of an attack is not heard as one, but a patch would play it as a
+	// clean tone. Shorter than this, it has to be clear, or it is only undone for the analysis.
+	minBendMoving = 0.15
+	minBendClear  = 0.8
+	maxUnbent     = 4 // how much longer the sound may get with its bend undone
 )
 
 // MeasureBend looks for a pitch envelope in the target. If there is one it goes into f.Bend, and
@@ -276,6 +291,7 @@ func MeasureBend(samples []float64, sampleRate int, f *TargetFeatures) {
 		return
 	}
 	f.Bend, f.PitchCandidates = env, cands
+	f.BendHidden = b.moving < minBendMoving && b.clear < minBendClear
 	f.F0, f.F0Confidence = cands[0].Freq, cands[0].Confidence
 }
 
@@ -297,9 +313,10 @@ func settleAt(env *[8]byte) {
 // unbender plays a sound with a pitch envelope undone: slower where the envelope is above the key,
 // faster where it is below.
 type unbender struct {
-	env  [8]byte
-	from []float64 // position in the bent sound of every sample
-	at   []int     // where every millisecond of the bent sound went
+	env    [8]byte
+	hidden bool      // not heard as a slide: patches should not play it
+	from   []float64 // position in the bent sound of every sample
+	at     []int     // where every millisecond of the bent sound went
 }
 
 // newUnbender returns nil if undoing the envelope would stretch the sound too much.

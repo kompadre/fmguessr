@@ -69,17 +69,22 @@ type pairSearch struct {
 func newPairSearch(eval *Evaluator) *pairSearch {
 	s := &pairSearch{eval: eval, steady: eval.sound}
 	if eval.bend != nil {
-		s.steady = soundTargetFrom(eval.sound.bands, s.spectra(eval.Target), eval.sound.level)
+		s.steady = soundTargetFrom(eval.sound.bands, s.unbent(eval.Target), eval.sound.level)
 	}
 	return s
 }
 
-// spectra undoes the target's pitch envelope in a sound, but keeps its time.
+// spectra returns the spectra of a rendered patch, comparable with those of the steady target.
 func (s *pairSearch) spectra(audio []float64) [][]float64 {
-	bands, bend := s.eval.sound.bands, s.eval.bend
-	if bend == nil {
-		return bands.spectra(audio)
+	if s.eval.bend == nil || s.eval.bend.hidden { // the patch has no pitch envelope
+		return s.eval.sound.bands.spectra(audio)
 	}
+	return s.unbent(audio)
+}
+
+// unbent undoes the target's pitch envelope in a sound, but keeps its time.
+func (s *pairSearch) unbent(audio []float64) [][]float64 {
+	bands, bend := s.eval.sound.bands, s.eval.bend
 	centers := make([]int, len(audio)/bands.hop+1)
 	for t := range centers {
 		centers[t] = bend.position(t * bands.hop)
@@ -90,7 +95,7 @@ func (s *pairSearch) spectra(audio []float64) [][]float64 {
 // patch is pairsToPatch plus the pitch envelope.
 func (s *pairSearch) patch(pairs []pairFit) (*Candidate, []pairFit) {
 	c, played := pairsToPatch(pairs, s.eval.sound.bands.hop)
-	if s.eval.bend != nil {
+	if s.eval.bend != nil && !s.eval.bend.hidden {
 		c = withPitchEnv(c, s.eval.bend.env)
 	}
 	return c, played

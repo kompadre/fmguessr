@@ -12,6 +12,7 @@ type TargetFeatures struct {
 	F0Confidence       float64 // 0.0-1.0
 	PitchCandidates    []PitchCandidate // Plausible fundamentals, most likely first
 	Bend               [8]byte // Pitch envelope (voice bytes 102-109), set by MeasureBend; zero = steady pitch
+	BendHidden         bool    // The bend is too short and unclear to be heard as one
 	DetuneCents        float64 // Target tuning relative to the rendered MIDI note
 	PitchJumpSemitones float64 // Semitone pitch jump detected during attack (e.g. +4 for chiptune arpeggio)
 

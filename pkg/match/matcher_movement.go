@@ -58,7 +58,7 @@ func addMovement(ctx context.Context, eval *Evaluator, c *Candidate, m movement)
 		}
 	}
 
-	if eval.bend != nil {
+	if eval.bend != nil && !eval.bend.hidden {
 		try([][]byte{withPitchEnv(c, eval.bend.env).Encode()})
 	}
 	bent := best
