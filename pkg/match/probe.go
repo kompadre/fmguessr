@@ -156,6 +156,7 @@ func ApplyFeatureOverrides(f TargetFeatures, overrides FeatureOverrides) (Target
 // ProbeAudio analyzes audio samples and computes envelope and pitch features.
 // Codebook matching and "seen before" detection are handled by the match pipeline (CodebookSearch step).
 func ProbeAudio(samples []float64, sampleRate int, overrides FeatureOverrides) ProbeResult {
+	samples, _ = WithoutEcho(samples, sampleRate) // the match does the same
 	norm := NormalizeRMS(samples)
 	features := ExtractFeatures(norm, sampleRate)
 	MeasureBend(norm, sampleRate, &features)

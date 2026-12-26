@@ -49,6 +49,14 @@ type MatchResult struct {
 	VoiceData string  `json:"voice_data,omitempty"` // base64-encoded 128-byte patch
 }
 
+// EchoResult holds the settings of a delay effect.
+type EchoResult struct {
+	TimeMs   float64 `json:"time_ms"`
+	Feedback float64 `json:"feedback"`
+	Mix      float64 `json:"mix"`                 // dry/wet, 0 to 1
+	CutoffHz float64 `json:"cutoff_hz,omitempty"` // absent = the repeats keep their highs
+}
+
 type Job struct {
 	ID              string        `json:"job_id"`
 	Status          string        `json:"status"` // "queued", "processing", "completed", "failed"
@@ -65,6 +73,7 @@ type Job struct {
 	TimbralMatches  []MatchResult `json:"timbral_matches,omitempty"`
 	FullMatches     []MatchResult `json:"full_matches,omitempty"`
 	Favorites       []MatchResult `json:"favorites,omitempty"`
+	Echo            *EchoResult   `json:"echo,omitempty"` // delay found on the target; the matches are without it
 
 	// Internal fields
 	audioSamples []float64
@@ -178,6 +187,7 @@ func (s *Server) processJob(job *Job) {
 		targetSamples = targetSamples[:maxSamples]
 	}
 
+	targetSamples, echo := match.WithoutEcho(targetSamples, job.sampleRate)
 	features := match.ExtractFeatures(targetSamples, job.sampleRate)
 	match.MeasureBend(targetSamples, job.sampleRate, &features)
 	targetNorm := match.NormalizeRMS(targetSamples)
@@ -335,6 +345,9 @@ func (s *Server) processJob(job *Job) {
 	job.RootNote = match.MidiNoteName(midiNote)
 	job.MIDINote = midiNote
 	job.F0Hz = features.F0
+	if echo.Time > 0 {
+		job.Echo = &EchoResult{TimeMs: 1000 * echo.Time, Feedback: echo.Feedback, Mix: echo.Mix(), CutoffHz: echo.Cutoff}
+	}
 	job.BestDistance = result.BestDist
 	job.SyxURL = fmt.Sprintf("/exports/%s/bank.syx", job.ID)
 	job.Matches = matches

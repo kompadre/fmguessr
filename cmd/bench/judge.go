@@ -31,6 +31,7 @@ type prepared struct {
 
 	heard []float64     // retuned to the note and cut to what was recorded
 	gate  time.Duration // when it falls silent
+	echo  match.Echo    // delay effect on heard; the matcher works without it
 }
 
 func loadTarget(path string, note int) (*prepared, error) {
@@ -42,7 +43,9 @@ func loadTarget(path string, note int) (*prepared, error) {
 	samples = match.TrimLeadingSilence(samples, sampleRate)
 	samples = samples[:min(len(samples), n)]
 
-	p := &prepared{features: match.ExtractFeatures(samples, sampleRate)}
+	wet := samples
+	samples, echo := match.WithoutEcho(samples, sampleRate)
+	p := &prepared{features: match.ExtractFeatures(samples, sampleRate), echo: echo}
 	match.MeasureBend(samples, sampleRate, &p.features)
 	requested := -1
 	if note > 0 {
@@ -51,8 +54,13 @@ func loadTarget(path string, note int) (*prepared, error) {
 	p.note, p.cents = match.ResolveNote(p.features, requested)
 	p.audio = match.NormalizeRMS(match.TrimOrPad(match.NormalizeRMS(samples), n))
 
-	p.heard, p.gate = match.Retune(p.audio, -p.cents), targetDur
-	if end, cutOff := match.NoteEnd(match.RemoveRumble(p.heard, rate), rate); end < len(p.heard) {
+	dry := match.Retune(p.audio, -p.cents)
+	p.heard, p.gate = dry, targetDur
+	if echo.Time > 0 {
+		p.heard = match.Retune(match.NormalizeRMS(match.TrimOrPad(match.NormalizeRMS(wet), n)), -p.cents)
+		p.echo.Time *= math.Pow(2, p.cents/1200) // retuning stretches the delay too
+	}
+	if end, cutOff := match.NoteEnd(match.RemoveRumble(dry, rate), rate); end < len(dry) {
 		p.gate = time.Duration(end) * time.Second / rate
 		if cutOff {
 			p.heard = p.heard[:end]
@@ -69,7 +77,7 @@ func (p *prepared) play(c *match.Candidate, released time.Duration) []float64 {
 		gate = min(gate, released)
 	}
 	audio := match.RenderCandidateWithGate(c, uint8(p.note), gate, targetDur)
-	return match.TrimOrPad(audio, len(p.heard))
+	return match.TrimOrPad(p.echo.Add(audio, rate), len(p.heard))
 }
 
 type judge struct {

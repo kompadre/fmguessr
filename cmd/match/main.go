@@ -97,6 +97,11 @@ func main() {
 		target = target[:maxTargetSamples]
 	}
 
+	var echo match.Echo
+	if target, echo = match.WithoutEcho(target, sampleRate); echo.Time > 0 {
+		fmt.Printf("  Took off a delay: %.0f ms, feedback %.2f, mix %.2f. The patch is matched without it.\n", 1000*echo.Time, echo.Feedback, echo.Mix())
+	}
+
 	// Extract features on the raw target audio for absolute maximum accuracy and TargetRMS
 	features := match.ExtractFeatures(target, sampleRate)
 	match.MeasureBend(target, sampleRate, &features)
