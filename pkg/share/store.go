@@ -24,13 +24,15 @@ import (
 )
 
 const (
-	KindProject = "project"
-	KindPatch   = "patch"
+	KindProject   = "project"
+	KindPatch     = "patch"
+	KindContainer = "container" // several patches
 
-	codeWords     = 6
-	maxPerAccount = 200
-	maxTotalBytes = 1 << 30 // all documents together
-	sessionIdle   = 365 * 24 * time.Hour
+	codeWords       = 6
+	maxPerAccount   = 200
+	maxAccountBytes = 20 << 20
+	maxTotalBytes   = 1 << 30 // all documents together
+	sessionIdle     = 365 * 24 * time.Hour
 )
 
 var (
@@ -55,7 +57,8 @@ var isWord = func() map[string]bool {
 	return m
 }()
 
-// Item is something published, without its document.
+// Item is something published, or saved for its owner only, without its
+// document.
 type Item struct {
 	ID      string          `json:"id"`
 	Kind    string          `json:"kind"`
@@ -67,6 +70,7 @@ type Item struct {
 	Created int64           `json:"created"` // Unix milliseconds
 	Updated int64           `json:"updated"`
 	Mine    bool            `json:"mine,omitempty"`
+	Private bool            `json:"private,omitempty"` // nobody but the owner learns that it exists
 }
 
 // Query selects items. Every word of Text has to occur in the name, the
@@ -75,7 +79,7 @@ type Query struct {
 	Text    string
 	Tags    []string
 	Kind    string
-	Account int64 // who asks (0 = nobody), for Item.Mine
+	Account int64 // who asks (0 = nobody), for Item.Mine and what is private
 	Mine    bool  // only what Account published
 	Limit   int
 	Offset  int
@@ -91,6 +95,7 @@ type Store struct {
 	now func() time.Time
 }
 
+// The tables of version 1; migrate brings them up to date.
 const schema = `
 CREATE TABLE accounts (
 	id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -127,8 +132,12 @@ CREATE TABLE shared_tags (
 	PRIMARY KEY (shared_id, key)
 );
 CREATE INDEX shared_tags_key ON shared_tags(key);
-PRAGMA user_version = 1;
 `
+
+// steps[i] leads from version i+1 to i+2.
+var steps = []string{
+	"ALTER TABLE shared ADD COLUMN private INTEGER NOT NULL DEFAULT 0",
+}
 
 // Open opens the database at path and creates it if there is none.
 func Open(path string) (*Store, error) {
@@ -153,16 +162,25 @@ func (s *Store) migrate() error {
 		if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 			return fmt.Errorf("read database version: %w", err)
 		}
-		switch version {
-		case 0:
+		latest := len(steps) + 1
+		if version > latest {
+			return fmt.Errorf("the database has version %d, this server knows up to %d", version, latest)
+		}
+		if version == 0 {
 			if _, err := tx.Exec(schema); err != nil {
 				return fmt.Errorf("create tables: %w", err)
 			}
-			return nil
-		case 1:
-			return nil
+			version = 1
 		}
-		return fmt.Errorf("the database has version %d, this server knows up to 1", version)
+		for ; version < latest; version++ {
+			if _, err := tx.Exec(steps[version-1]); err != nil {
+				return fmt.Errorf("update tables to version %d: %w", version+1, err)
+			}
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", latest)); err != nil {
+			return fmt.Errorf("set database version: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -310,6 +328,14 @@ func (s *Store) Logout(token string) error {
 	return nil
 }
 
+// DeleteAccount removes the account and everything it has stored.
+func (s *Store) DeleteAccount(account int64) error {
+	if _, err := s.db.Exec("DELETE FROM accounts WHERE id = ?", account); err != nil {
+		return fmt.Errorf("delete account: %w", err)
+	}
+	return nil
+}
+
 // Declared tells whether the account has declared to be responsible for what
 // it shares.
 func (s *Store) Declared(account int64) (bool, error) {
@@ -332,7 +358,8 @@ func (s *Store) Declare(account int64) error {
 
 // Publish stores a new item, or a new version of the item `id` if that is
 // set and belongs to the account. The account must have declared to be
-// responsible for it.
+// responsible for it, unless it is private. A new version cannot change who
+// sees the item, so nothing private gets out by mistake.
 func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, error) {
 	now := s.now().UnixMilli()
 	it.Size, it.Updated, it.Mine = len(doc), now, true
@@ -342,18 +369,19 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 		if err := tx.QueryRow("SELECT declared FROM accounts WHERE id = ?", account).Scan(&declared); err != nil {
 			return fmt.Errorf("read account: %w", err)
 		}
-		if declared == 0 {
+		if declared == 0 && !it.Private {
 			return ErrDeclare
 		}
-		var total int64
-		if err := tx.QueryRow("SELECT COALESCE(SUM(size), 0) FROM shared WHERE id <> ?", id).Scan(&total); err != nil {
+		var total, own int64
+		if err := tx.QueryRow("SELECT COALESCE(SUM(size), 0), COALESCE(SUM(size) FILTER (WHERE account_id = ?), 0) FROM shared WHERE id <> ?",
+			account, id).Scan(&total, &own); err != nil {
 			return fmt.Errorf("measure documents: %w", err)
 		}
-		if total+int64(len(doc)) > maxTotalBytes {
+		if total+int64(len(doc)) > maxTotalBytes || own+int64(len(doc)) > maxAccountBytes {
 			return ErrFull
 		}
 		if id != "" {
-			err := tx.QueryRow("SELECT created FROM shared WHERE id = ? AND account_id = ? AND kind = ?", id, account, it.Kind).Scan(&it.Created)
+			err := tx.QueryRow("SELECT created FROM shared WHERE id = ? AND account_id = ? AND kind = ? AND private = ?", id, account, it.Kind, it.Private).Scan(&it.Created)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -371,11 +399,11 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 			}
 			it.ID, it.Created = strings.ToLower(rand.Text()[:12]), now
 		}
-		if _, err := tx.Exec(`INSERT INTO shared (id, account_id, kind, name, author, summary, search, size, created, updated)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		if _, err := tx.Exec(`INSERT INTO shared (id, account_id, kind, name, author, summary, search, size, created, updated, private)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET name = excluded.name, author = excluded.author, summary = excluded.summary,
 				search = excluded.search, size = excluded.size, updated = excluded.updated`,
-			it.ID, account, it.Kind, it.Name, it.Author, string(it.Summary), search, it.Size, it.Created, it.Updated); err != nil {
+			it.ID, account, it.Kind, it.Name, it.Author, string(it.Summary), search, it.Size, it.Created, it.Updated, it.Private); err != nil {
 			return fmt.Errorf("store item: %w", err)
 		}
 		if _, err := tx.Exec("INSERT OR REPLACE INTO documents (shared_id, doc) VALUES (?, ?)", it.ID, doc); err != nil {
@@ -397,9 +425,12 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 	return it, nil
 }
 
+// visible is the condition for what an account (0 = nobody) may see.
+const visible = "(private = 0 OR account_id = ?)"
+
 // List returns the newest matching items first, and whether there are more.
 func (s *Store) List(q Query) (items []Item, more bool, err error) {
-	where, args := []string{"1"}, []any{q.Account}
+	where, args := []string{visible}, []any{q.Account, q.Account}
 	and := func(cond string, arg any) { where, args = append(where, cond), append(args, arg) }
 	for _, word := range strings.Fields(strings.ToLower(q.Text)) {
 		and("instr(search, ?) > 0", word)
@@ -414,7 +445,7 @@ func (s *Store) List(q Query) (items []Item, more bool, err error) {
 		and("account_id = ?", q.Account)
 	}
 	args = append(args, q.Limit+1, q.Offset)
-	rows, err := s.db.Query(`SELECT id, kind, name, author, summary, size, created, updated, account_id = ?,
+	rows, err := s.db.Query(`SELECT id, kind, name, author, summary, size, created, updated, private, account_id = ?,
 			(SELECT COALESCE(json_group_array(tag), '[]') FROM (SELECT tag FROM shared_tags WHERE shared_id = shared.id ORDER BY key))
 		FROM shared WHERE `+strings.Join(where, " AND ")+` ORDER BY updated DESC, id LIMIT ? OFFSET ?`, args...)
 	if err != nil {
@@ -425,7 +456,7 @@ func (s *Store) List(q Query) (items []Item, more bool, err error) {
 	for rows.Next() {
 		var it Item
 		var summary, tags string
-		if err := rows.Scan(&it.ID, &it.Kind, &it.Name, &it.Author, &summary, &it.Size, &it.Created, &it.Updated, &it.Mine, &tags); err != nil {
+		if err := rows.Scan(&it.ID, &it.Kind, &it.Name, &it.Author, &summary, &it.Size, &it.Created, &it.Updated, &it.Private, &it.Mine, &tags); err != nil {
 			return nil, false, fmt.Errorf("read item: %w", err)
 		}
 		it.Summary = json.RawMessage(summary)
@@ -443,9 +474,9 @@ func (s *Store) List(q Query) (items []Item, more bool, err error) {
 	return items, false, nil
 }
 
-// Tags returns the most used tags.
-func (s *Store) Tags(limit int) ([]TagCount, error) {
-	rows, err := s.db.Query("SELECT MIN(tag), COUNT(*) AS n FROM shared_tags GROUP BY key ORDER BY n DESC, key LIMIT ?", limit)
+// Tags returns the most used tags of what the account may see.
+func (s *Store) Tags(account int64, limit int) ([]TagCount, error) {
+	rows, err := s.db.Query("SELECT MIN(tag), COUNT(*) AS n FROM shared_tags WHERE shared_id IN (SELECT id FROM shared WHERE "+visible+") GROUP BY key ORDER BY n DESC, key LIMIT ?", account, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list tags: %w", err)
 	}
@@ -461,10 +492,10 @@ func (s *Store) Tags(limit int) ([]TagCount, error) {
 	return out, rows.Err()
 }
 
-// Document returns what was published, as JSON.
-func (s *Store) Document(id string) ([]byte, error) {
+// Document returns what was published, as JSON, if the account may see it.
+func (s *Store) Document(account int64, id string) ([]byte, error) {
 	var doc []byte
-	err := s.db.QueryRow("SELECT doc FROM documents WHERE shared_id = ?", id).Scan(&doc)
+	err := s.db.QueryRow("SELECT doc FROM documents JOIN shared ON shared.id = shared_id WHERE shared_id = ? AND "+visible, id, account).Scan(&doc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

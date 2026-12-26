@@ -4,34 +4,60 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 )
 
 // The documents are the ones OpenPatches writes to disk (project-io.js).
 const (
-	projectDoc = "openpatches.project"
-	patchDoc   = "openpatches.patch"
+	projectDoc   = "openpatches.project"
+	patchDoc     = "openpatches.patch"
+	containerDoc = "openpatches.container"
 
 	maxName       = 80
 	maxAuthor     = 24 // MAX_ALIAS in profile-store.js
 	maxTag        = 32
 	maxTags       = 12
 	patchBytes    = 128
-	maxSummarized = 16 // names listed in a summary
+	maxSummarized = 16  // names listed in a summary
+	maxPatches    = 128 // in a container
 )
+
+// maxDoc is what a document may weigh, in bytes. A patch takes 300, a bank of
+// 32 takes 10 kB, a typical project 40 kB and a very large one 350 kB.
+var maxDoc = map[string]int{
+	KindPatch:     4 << 10,
+	KindContainer: 64 << 10,
+	KindProject:   512 << 10,
+}
+
+var errTooBig = errors.New("it is too big")
 
 // Summary is what a card shows without loading the document.
 type Summary struct {
 	BPM      float64  `json:"bpm,omitempty"`
 	Sections int      `json:"sections,omitempty"`
 	Tracks   []string `json:"tracks,omitempty"` // those with a sound
+	Count    int      `json:"count,omitempty"`  // patches in a container
+	Patches  []string `json:"patches,omitempty"`
+}
+
+type voicePatch struct {
+	Name      string
+	VoiceData string `json:"voice_data"`
+}
+
+func (v voicePatch) valid() bool {
+	data, err := base64.StdEncoding.DecodeString(v.VoiceData)
+	return err == nil && len(data) == patchBytes
 }
 
 // checkDocument makes sure a document is what it says and returns its kind,
 // its summary, and the document as it may be shown to others: without the
-// jobs, which name the recordings the user has imported.
-func checkDocument(raw json.RawMessage) (kind string, summary, doc []byte, err error) {
+// jobs, which name the recordings the user has imported. Only a private
+// project may still be silent.
+func checkDocument(raw json.RawMessage, private bool) (kind string, summary, doc []byte, err error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil || top == nil {
 		return "", nil, nil, errors.New("the document is not a JSON object")
@@ -62,7 +88,7 @@ func checkDocument(raw json.RawMessage) (kind string, summary, doc []byte, err e
 				sum.Tracks = append(sum.Tracks, clean(t.Name, maxName))
 			}
 		}
-		if len(sum.Tracks) == 0 {
+		if len(sum.Tracks) == 0 && !private {
 			return "", nil, nil, errors.New("no track in the project has a sound yet")
 		}
 		delete(project, "jobs")
@@ -74,19 +100,43 @@ func checkDocument(raw json.RawMessage) (kind string, summary, doc []byte, err e
 		}
 		kind = KindProject
 	case patchDoc:
-		var patch struct {
-			VoiceData string `json:"voice_data"`
-		}
+		var patch voicePatch
 		_ = json.Unmarshal(top["patch"], &patch)
-		if data, err := base64.StdEncoding.DecodeString(patch.VoiceData); err != nil || len(data) != patchBytes {
+		if !patch.valid() {
 			return "", nil, nil, errors.New("the document has no DX7 patch in it")
 		}
 		kind, summary = KindPatch, []byte("{}")
+	case containerDoc:
+		var container struct{ Patches []voicePatch }
+		if err := json.Unmarshal(top["container"], &container); err != nil || len(container.Patches) == 0 {
+			return "", nil, nil, errors.New("the container has no patches in it")
+		}
+		if n := len(container.Patches); n > maxPatches {
+			return "", nil, nil, fmt.Errorf("a container may have %d patches, this has %d", maxPatches, n)
+		}
+		sum := Summary{Count: len(container.Patches)}
+		for _, p := range container.Patches {
+			if !p.valid() {
+				return "", nil, nil, errors.New("something in the container is not a DX7 patch")
+			}
+			if len(sum.Patches) < maxSummarized {
+				sum.Patches = append(sum.Patches, clean(p.Name, maxName))
+			}
+		}
+		if summary, err = json.Marshal(sum); err != nil {
+			return "", nil, nil, err
+		}
+		kind = KindContainer
 	default:
-		return "", nil, nil, errors.New("the document is neither a project nor a patch")
+		return "", nil, nil, errors.New("the document is neither a project nor a patch nor a container")
 	}
-	doc, err = json.Marshal(top)
-	return kind, summary, doc, err
+	if doc, err = json.Marshal(top); err != nil {
+		return "", nil, nil, err
+	}
+	if most := maxDoc[kind]; len(doc) > most {
+		return "", nil, nil, fmt.Errorf("%w: a %s may take %d kB, this takes %d", errTooBig, kind, most>>10, (len(doc)+1023)>>10)
+	}
+	return kind, summary, doc, nil
 }
 
 // clip cuts s to n characters.

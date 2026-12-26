@@ -2,6 +2,7 @@ package share
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +120,12 @@ func patch(name string, tags ...string) object {
 	}}
 }
 
+func container(name string, patches any) object {
+	return object{"name": name, "doc": object{
+		"kind": "openpatches.container", "schemaVersion": 1, "container": object{"name": name, "patches": patches},
+	}}
+}
+
 func TestPublishFindFetchDelete(t *testing.T) {
 	s := newSite(t)
 	_, ann := s.declared()
@@ -214,6 +222,15 @@ func TestRefusals(t *testing.T) {
 		"not JSON":     "x",
 	} {
 		if code, got := s.call("POST", "/api/shared", token, body); code != 400 || got["error"] == "" {
+			t.Errorf("%s: %d %v", name, code, got)
+		}
+	}
+	for name, patches := range map[string]any{
+		"empty container": []any{}, "no patches": nil, "odd patches": "x",
+		"one bad patch": []any{object{"voice_data": voice}, object{"voice_data": "AAAA"}},
+		"too many":      slices.Repeat([]any{object{"voice_data": voice}}, maxPatches+1),
+	} {
+		if code, got := s.call("POST", "/api/shared", token, container("x", patches)); code != 400 || got["error"] == "" {
 			t.Errorf("%s: %d %v", name, code, got)
 		}
 	}
@@ -426,7 +443,197 @@ func TestConcurrentUse(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if tags, err := s.store.Tags(1); err != nil || tags[0].Count != 80 {
+	if tags, err := s.store.Tags(0, 1); err != nil || tags[0].Count != 80 {
 		t.Errorf("stored %v, %v", tags, err)
+	}
+}
+
+func TestContainer(t *testing.T) {
+	s := newSite(t)
+	_, token := s.declared()
+	got := s.must(201, "POST", "/api/shared", token, container("Bank", []any{
+		object{"name": "Bell", "voice_data": voice}, object{"name": "Gong", "voice_data": voice}}))
+	if sum, _ := json.Marshal(got["summary"]); got["kind"] != "container" || string(sum) != `{"count":2,"patches":["Bell","Gong"]}` {
+		t.Errorf("published as %v", got)
+	}
+	if got := s.names("/api/shared?kind=container", ""); got != "Bank" {
+		t.Errorf("by kind: %q", got)
+	}
+	// A whole one, with the longest names, has room.
+	full := slices.Repeat([]any{object{"name": strings.Repeat("n", maxName), "voice_data": voice}}, maxPatches)
+	s.must(201, "POST", "/api/shared", token, container("Full", full))
+}
+
+// Every kind has its own size limit, and an endless request is not read to
+// its end.
+func TestSizeLimits(t *testing.T) {
+	s := newSite(t)
+	_, token := s.declared()
+	bodies := map[string]func() (object, object){
+		KindPatch: func() (object, object) { b := patch("p"); return b, b["doc"].(object) },
+		KindContainer: func() (object, object) {
+			b := container("c", []any{object{"voice_data": voice}})
+			return b, b["doc"].(object)
+		},
+		KindProject: func() (object, object) { b := project("s"); return b, b["doc"].(object) },
+	}
+	for kind, most := range maxDoc {
+		body, doc := bodies[kind]()
+		doc["junk"] = strings.Repeat("x", most-1024)
+		s.must(201, "POST", "/api/shared", token, body)
+		doc["junk"] = strings.Repeat("x", most)
+		if got := s.must(413, "POST", "/api/shared", token, body); !strings.Contains(got["error"].(string), "too big") {
+			t.Errorf("%s: %v", kind, got)
+		}
+	}
+
+	endless := &endlessBody{}
+	r := httptest.NewRequest("POST", "/api/shared", endless)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	s.mux.ServeHTTP(w, r)
+	if w.Code != 413 || endless.sent > 2*maxBody {
+		t.Errorf("endless request: %d after %d bytes", w.Code, endless.sent)
+	}
+}
+
+// endlessBody is a JSON string that never ends.
+type endlessBody struct{ sent int }
+
+func (b *endlessBody) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'x'
+	}
+	if b.sent == 0 {
+		copy(p, `{"name":"`)
+	}
+	b.sent += len(p)
+	return len(p), nil
+}
+
+func TestAccountBytes(t *testing.T) {
+	s := newSite(t)
+	_, token := s.declared()
+	_, other := s.declared()
+	id, err := s.store.Account(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.db.Exec(`INSERT INTO shared (id, account_id, kind, name, author, summary, search, size, created, updated)
+		VALUES ('big', ?, 'project', 'big', '', '{}', '', ?, 0, 0)`, id, maxAccountBytes-100); err != nil {
+		t.Fatal(err)
+	}
+	s.must(507, "POST", "/api/shared", token, patch("p"))
+	s.must(201, "POST", "/api/shared", other, patch("p"))
+	s.must(200, "PUT", "/api/shared/big", token, project("small now"))
+	s.must(201, "POST", "/api/shared", token, patch("p"))
+}
+
+// What is private exists for its owner only.
+func TestPrivate(t *testing.T) {
+	s := newSite(t)
+	_, ann := s.account() // has declared nothing: not needed for this
+	_, bob := s.declared()
+	private := func(body object) object { body["private"] = true; return body }
+
+	item := s.must(201, "POST", "/api/shared", ann, private(project("Diary", "hush")))
+	at := "/api/shared/" + item["id"].(string)
+	if item["private"] != true {
+		t.Errorf("saved as %v", item)
+	}
+	s.must(201, "POST", "/api/shared", bob, patch("Bell", "loud"))
+
+	for _, token := range []string{"", bob} {
+		for _, path := range []string{"/api/shared", "/api/shared?q=bell", "/api/shared?tag=loud"} {
+			if got := s.names(path, token); got != "Bell" {
+				t.Errorf("%s: %q", path, got)
+			}
+		}
+		for _, path := range []string{"/api/shared?q=diary", "/api/shared?tag=hush", "/api/shared?kind=project"} {
+			if got := s.names(path, token); got != "" {
+				t.Errorf("%s shows %q", path, got)
+			}
+		}
+		if tags := fmt.Sprint(s.must(200, "GET", "/api/shared/tags", token, nil)); strings.Contains(tags, "hush") {
+			t.Errorf("tags: %s", tags)
+		}
+		s.must(404, "GET", at, token, nil)
+	}
+	s.must(404, "PUT", at, bob, private(project("x")))
+	s.must(404, "DELETE", at, bob, nil)
+
+	if got := s.names("/api/shared", ann); got != "Bell,Diary" && got != "Diary,Bell" {
+		t.Errorf("Ann sees %q", got)
+	}
+	if got := s.names("/api/shared?mine=1&tag=hush", ann); got != "Diary" {
+		t.Errorf("Ann's own: %q", got)
+	}
+	if tags := fmt.Sprint(s.must(200, "GET", "/api/shared/tags", ann, nil)); !strings.Contains(tags, "hush") {
+		t.Errorf("Ann's tags: %s", tags)
+	}
+	s.must(200, "GET", at, ann, nil)
+	s.must(200, "PUT", at, ann, private(project("Diary 2")))
+	silent := private(project("Only patches"))
+	silent["doc"].(object)["project"].(object)["tracks"] = []any{}
+	s.must(200, "PUT", at, ann, silent)
+
+	// Nothing changes sides by a new version, whichever way.
+	s.must(403, "PUT", at, ann, project("Diary"))
+	first := patch("Bell")
+	first["declare"] = true
+	public := s.must(201, "POST", "/api/shared", ann, first)
+	s.must(404, "PUT", at, ann, project("Diary"))
+	s.must(404, "PUT", "/api/shared/"+public["id"].(string), ann, private(patch("Bell")))
+	s.must(404, "GET", at, "", nil)
+}
+
+func TestDeleteAccount(t *testing.T) {
+	s := newSite(t)
+	code, ann := s.declared()
+	_, bob := s.declared()
+	s.must(201, "POST", "/api/shared", ann, project("Hers", "slow"))
+	s.must(201, "POST", "/api/shared", bob, project("His"))
+	s.must(401, "DELETE", "/api/account", "", nil)
+	s.must(204, "DELETE", "/api/account", ann, nil)
+	if got := s.names("/api/shared", ""); got != "His" {
+		t.Errorf("left: %q", got)
+	}
+	s.must(401, "GET", "/api/account", ann, nil)
+	s.must(401, "POST", "/api/login", "", object{"code": code})
+	for table, want := range map[string]int{"accounts": 1, "sessions": 1, "shared": 1, "documents": 1, "shared_tags": 0} {
+		var n int
+		if err := s.store.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d left, want %d (%v)", table, n, want, err)
+		}
+	}
+}
+
+// A database of the first version is brought up to date with all it holds.
+func TestMigrateFromVersion1(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "share.db")
+	db, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema + `PRAGMA user_version = 1;
+		INSERT INTO accounts (id, code_hash) VALUES (7, x'00');
+		INSERT INTO shared VALUES ('old', 7, 'patch', 'Old', '', '{}', 'old', 2, 1, 1);
+		INSERT INTO documents VALUES ('old', '{}');`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	for range 2 { // the second time there is nothing left to do
+		store, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, _, err := store.List(Query{Limit: 5})
+		if err != nil || len(items) != 1 || items[0].Name != "Old" || items[0].Private {
+			t.Errorf("found %v, %v", items, err)
+		}
+		if doc, err := store.Document(0, "old"); err != nil || string(doc) != "{}" {
+			t.Errorf("document %q, %v", doc, err)
+		}
+		store.Close()
 	}
 }

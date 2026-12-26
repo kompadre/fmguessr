@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxBody   = 2 << 20
+	maxBody   = 528 << 10 // the largest document (maxDoc) with its name and tags
 	pageSize  = 24
 	maxPage   = 100
 	maxOffset = 10_000
@@ -45,6 +45,7 @@ func NewAPI(store *Store) *API {
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account", a.createAccount)
 	mux.HandleFunc("GET /api/account", a.describeAccount)
+	mux.HandleFunc("DELETE /api/account", a.deleteAccount)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
 	mux.HandleFunc("GET /api/shared", a.list)
@@ -74,7 +75,7 @@ func fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrDeclare):
 		refuse(w, http.StatusForbidden, "Declare first that you are responsible for what you share")
 	case errors.Is(err, ErrFull):
-		refuse(w, http.StatusInsufficientStorage, "There is no room for more: remove something you shared before")
+		refuse(w, http.StatusInsufficientStorage, "There is no room for more: remove something you shared or saved before")
 	default:
 		log.Printf("share: %v", err)
 		refuse(w, http.StatusInternalServerError, "The server could not do that")
@@ -141,6 +142,18 @@ func (a *API) describeAccount(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"declared": declared})
 }
 
+func (a *API) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.account(w, r, true)
+	if !ok {
+		return
+	}
+	if err := a.store.DeleteAccount(id); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Code string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
@@ -203,7 +216,11 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) tags(w http.ResponseWriter, r *http.Request) {
-	tags, err := a.store.Tags(listTags)
+	account, ok := a.account(w, r, false)
+	if !ok {
+		return
+	}
+	tags, err := a.store.Tags(account, listTags)
 	if err != nil {
 		fail(w, err)
 		return
@@ -212,13 +229,17 @@ func (a *API) tags(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) document(w http.ResponseWriter, r *http.Request) {
-	doc, err := a.store.Document(r.PathValue("id"))
+	account, ok := a.account(w, r, false)
+	if !ok {
+		return
+	}
+	doc, err := a.store.Document(account, r.PathValue("id"))
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Cache-Control", "private, no-cache")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(doc)
 }
@@ -234,24 +255,29 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 		Tags         []string
 		Doc          json.RawMessage
 		Declare      bool
+		Private      bool
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
-			refuse(w, http.StatusRequestEntityTooLarge, "That is too big to share: the limit is 2 MB")
+			refuse(w, http.StatusRequestEntityTooLarge, "This cannot be stored: "+errTooBig.Error())
 			return
 		}
 		refuse(w, http.StatusBadRequest, "The request is not readable JSON")
 		return
 	}
-	it := Item{Name: clean(req.Name, maxName), Author: clean(req.Author, maxAuthor), Tags: cleanTags(req.Tags)}
+	it := Item{Name: clean(req.Name, maxName), Author: clean(req.Author, maxAuthor), Tags: cleanTags(req.Tags), Private: req.Private}
 	if it.Name == "" {
 		refuse(w, http.StatusBadRequest, "It needs a name")
 		return
 	}
-	kind, summary, doc, err := checkDocument(req.Doc)
+	kind, summary, doc, err := checkDocument(req.Doc, req.Private)
 	if err != nil {
-		refuse(w, http.StatusBadRequest, "This cannot be shared: "+err.Error())
+		status := http.StatusBadRequest
+		if errors.Is(err, errTooBig) {
+			status = http.StatusRequestEntityTooLarge
+		}
+		refuse(w, status, "This cannot be stored: "+err.Error())
 		return
 	}
 	it.Kind, it.Summary = kind, summary
