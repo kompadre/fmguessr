@@ -287,8 +287,9 @@ void SynthUnit::GetSamples(int n_samples, int16_t *buffer) {
 
   // Reset per-channel accumulator at start of each GetSamples call
   channel_samples_written_ = 0;
+  const int kept = n_samples < max_channel_samples ? n_samples : max_channel_samples;
   for (int ch = 0; ch < 16; ch++) {
-    memset(channel_outputs_[ch], 0, n_samples * sizeof(int32_t));
+    memset(channel_outputs_[ch], 0, kept * sizeof(int32_t));
   }
 
   int i;
@@ -364,6 +365,7 @@ void SynthUnit::GetSamples(int n_samples, int16_t *buffer) {
 void SynthUnit::GetChannelSamples(int channel, int n_samples, int32_t *buffer) {
   if (channel < 0 || channel >= 16) return;
   int avail = channel_samples_written_;
+  if (avail > max_channel_samples) avail = max_channel_samples;
   if (n_samples > avail) n_samples = avail;
   for (int j = 0; j < n_samples; ++j) {
     buffer[j] = channel_outputs_[channel][j];
