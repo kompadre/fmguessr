@@ -64,6 +64,7 @@ func finalize(
 		_, rawRMS := eval.render(c)
 		c.CalibrateCarrierLevels(eval.TargetRMS, rawRMS)
 	}
+	parallelFor(len(topN), func(i int) { eval.tameHold(ctx, topN[i]) })
 	eval.ScoreViews(ctx, topN)
 	sort.SliceStable(topN, func(i, j int) bool {
 		return topN[i].Fitness < topN[j].Fitness
@@ -80,6 +81,9 @@ func finalize(
 		c := cohort.Full[i]
 		fullTop5 = append(fullTop5, &c)
 	}
+
+	lists := append(append([]*Candidate(nil), timbralTop5...), fullTop5...)
+	parallelFor(len(lists), func(i int) { eval.tameHold(ctx, lists[i]) })
 
 	favorites := findFavorites(timbralTop5, fullTop5)
 	if cfg.Verbose && len(favorites) > 0 {
