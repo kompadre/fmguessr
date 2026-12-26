@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/kompadre/fmguessr/pkg/match"
+	"github.com/kompadre/fmguessr/pkg/share"
 )
 
 //go:embed data/model.onnx
@@ -1101,6 +1102,7 @@ func main() {
 	classifierPath := flag.String("classifier", "", "path to patch classifier ONNX model (optional)")
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
 	exportDir := flag.String("exports", "./exports", "path to export directory for static files")
+	dbPath := flag.String("db", "", "path to the SQLite database of shared projects (empty: no sharing)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
 
 	flag.Parse()
@@ -1162,6 +1164,14 @@ func main() {
 	mux.HandleFunc("/api/export-syx", server.handleExportSyx)
 	mux.HandleFunc("/api/status/", server.handleStatus)
 	mux.HandleFunc("/api/health", server.handleHealth)
+	if *dbPath != "" {
+		store, err := share.Open(*dbPath)
+		if err != nil {
+			log.Fatalf("FATAL: shared projects: %v\n", err)
+		}
+		share.NewAPI(store).Register(mux)
+		fmt.Printf("  Shared projects: %s\n", *dbPath)
+	}
 	mux.HandleFunc("/exports/", server.handleExports)
 	mux.HandleFunc("/html/", server.handleStatic)
 	mux.HandleFunc("/", server.handleIndex)

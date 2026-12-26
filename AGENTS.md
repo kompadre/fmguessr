@@ -164,6 +164,11 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - `html/synth/dx7-processor.js`: AudioWorkletProcessor wrapping MSFA DX7 engine. Handles `voice-snapshot`, `midi`, `patch`, `play-samples`, `channel-volume` messages.
 - WASM: `html/synth/wasm/msfa.wasm` (zig c++ build). Binary fetched on main thread, passed to AudioWorklet via `processorOptions`. Static buffers: `get_patch_buffer()`, `load_voice_from_buffer()`. Voice stealing with 64-sample fade-out.
 
+**Shared projects (`pkg/share`, on with `-db <file>`):** what OpenPatches users publish, and their accounts, in one SQLite file. Knows nothing of the matcher. Endpoints are described in openpatches' `API.md`.
+- An account is a code of six random words; only its hash is stored. Never store or log a code, a token, an address or anything else about a person.
+- `checkDocument` decides what is accepted and removes what must not be public (`jobs` name the user's recordings).
+- Change the tables by a new step in `migrate`, never by editing `schema` alone: there is live data.
+
 **Server security:**
 - `safeSyxPath()` validates resolved paths stay within export directory (blocks path traversal).
 - Job ID validated against `^job_\d{1,10}_\d{1,6}$` before filesystem access.
