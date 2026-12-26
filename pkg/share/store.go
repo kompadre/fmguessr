@@ -37,6 +37,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	ErrFull     = errors.New("full")
 	ErrCode     = errors.New("no account with that code")
+	ErrDeclare  = errors.New("not declared")
 )
 
 // The BIP-39 English word list: 2048 common words, no two of which start
@@ -93,7 +94,8 @@ type Store struct {
 const schema = `
 CREATE TABLE accounts (
 	id        INTEGER PRIMARY KEY AUTOINCREMENT,
-	code_hash BLOB NOT NULL UNIQUE
+	code_hash BLOB NOT NULL UNIQUE,
+	declared  INTEGER NOT NULL DEFAULT 0 -- when the user took responsibility for what they share
 );
 CREATE TABLE sessions (
 	token_hash BLOB PRIMARY KEY,
@@ -308,15 +310,41 @@ func (s *Store) Logout(token string) error {
 	return nil
 }
 
+// Declared tells whether the account has declared to be responsible for what
+// it shares.
+func (s *Store) Declared(account int64) (bool, error) {
+	var at int64
+	if err := s.db.QueryRow("SELECT declared FROM accounts WHERE id = ?", account).Scan(&at); err != nil {
+		return false, fmt.Errorf("read account: %w", err)
+	}
+	return at > 0, nil
+}
+
+// Declare records that declaration, once.
+func (s *Store) Declare(account int64) error {
+	if _, err := s.db.Exec("UPDATE accounts SET declared = ? WHERE id = ? AND declared = 0", s.now().Unix(), account); err != nil {
+		return fmt.Errorf("record declaration: %w", err)
+	}
+	return nil
+}
+
 // --- Published items ---
 
 // Publish stores a new item, or a new version of the item `id` if that is
-// set and belongs to the account.
+// set and belongs to the account. The account must have declared to be
+// responsible for it.
 func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, error) {
 	now := s.now().UnixMilli()
 	it.Size, it.Updated, it.Mine = len(doc), now, true
 	search := strings.ToLower(it.Name + "\n" + it.Author + "\n" + strings.Join(it.Tags, "\n"))
 	err := s.tx(func(tx *sql.Tx) error {
+		var declared int64
+		if err := tx.QueryRow("SELECT declared FROM accounts WHERE id = ?", account).Scan(&declared); err != nil {
+			return fmt.Errorf("read account: %w", err)
+		}
+		if declared == 0 {
+			return ErrDeclare
+		}
 		var total int64
 		if err := tx.QueryRow("SELECT COALESCE(SUM(size), 0) FROM shared WHERE id <> ?", id).Scan(&total); err != nil {
 			return fmt.Errorf("measure documents: %w", err)

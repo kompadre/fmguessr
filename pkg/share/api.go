@@ -44,6 +44,7 @@ func NewAPI(store *Store) *API {
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account", a.createAccount)
+	mux.HandleFunc("GET /api/account", a.describeAccount)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
 	mux.HandleFunc("GET /api/shared", a.list)
@@ -70,6 +71,8 @@ func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		refuse(w, http.StatusNotFound, "There is no such item, or it is not yours")
+	case errors.Is(err, ErrDeclare):
+		refuse(w, http.StatusForbidden, "Declare first that you are responsible for what you share")
 	case errors.Is(err, ErrFull):
 		refuse(w, http.StatusInsufficientStorage, "There is no room for more: remove something you shared before")
 	default:
@@ -123,6 +126,19 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusCreated, map[string]string{"code": code, "token": token})
+}
+
+func (a *API) describeAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.account(w, r, true)
+	if !ok {
+		return
+	}
+	declared, err := a.store.Declared(id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]bool{"declared": declared})
 }
 
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +233,7 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 		Name, Author string
 		Tags         []string
 		Doc          json.RawMessage
+		Declare      bool
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
 		var tooBig *http.MaxBytesError
@@ -238,6 +255,12 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it.Kind, it.Summary = kind, summary
+	if req.Declare {
+		if err := a.store.Declare(account); err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	if it, err = a.store.Publish(account, r.PathValue("id"), it, doc); err != nil {
 		fail(w, err)
 		return

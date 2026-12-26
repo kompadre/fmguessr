@@ -71,7 +71,22 @@ func (s *site) must(status int, method, path, token string, body any) map[string
 func (s *site) account() (code, token string) {
 	s.t.Helper()
 	got := s.must(201, "POST", "/api/account", "", nil)
+	s.must(200, "GET", "/api/account", got["token"].(string), nil)
 	return got["code"].(string), got["token"].(string)
+}
+
+// declared is an account that may publish.
+func (s *site) declared() (code, token string) {
+	s.t.Helper()
+	code, token = s.account()
+	id, err := s.store.Account(token)
+	if err == nil {
+		err = s.store.Declare(id)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return code, token
 }
 
 func (s *site) names(path, token string) string {
@@ -105,8 +120,8 @@ func patch(name string, tags ...string) object {
 
 func TestPublishFindFetchDelete(t *testing.T) {
 	s := newSite(t)
-	_, ann := s.account()
-	_, bob := s.account()
+	_, ann := s.declared()
+	_, bob := s.declared()
 
 	item := s.must(201, "POST", "/api/shared", ann, project("Night  Drive", "Synthwave", "slow"))
 	if item["name"] != "Night Drive" || item["kind"] != "project" {
@@ -177,7 +192,7 @@ func TestPublishFindFetchDelete(t *testing.T) {
 
 func TestRefusals(t *testing.T) {
 	s := newSite(t)
-	_, token := s.account()
+	_, token := s.declared()
 	s.must(401, "POST", "/api/shared", "", project("x"))
 	s.must(401, "POST", "/api/shared", "made-up", project("x"))
 	with := func(change func(doc object)) object {
@@ -210,7 +225,7 @@ func TestRefusals(t *testing.T) {
 
 func TestLogin(t *testing.T) {
 	s := newSite(t)
-	code, first := s.account()
+	code, first := s.declared()
 	s.must(201, "POST", "/api/shared", first, patch("Bell"))
 
 	// Another browser, typed sloppily.
@@ -247,6 +262,29 @@ func TestLogin(t *testing.T) {
 	}
 	now = now.Add(366 * 24 * time.Hour)
 	s.must(401, "GET", "/api/shared?mine=1", first, nil)
+}
+
+// The first thing shared needs the declaration, and it is remembered.
+func TestDeclaration(t *testing.T) {
+	s := newSite(t)
+	_, token := s.account()
+	s.must(403, "POST", "/api/shared", token, patch("Bell"))
+	if got := s.must(200, "GET", "/api/account", token, nil); got["declared"] != false {
+		t.Errorf("before: %v", got)
+	}
+	bad := project("x")
+	bad["declare"], bad["doc"] = true, nil
+	s.must(400, "POST", "/api/shared", token, bad)
+	s.must(403, "POST", "/api/shared", token, patch("Bell")) // refused: nothing was declared
+
+	first := patch("Bell")
+	first["declare"] = true
+	s.must(201, "POST", "/api/shared", token, first)
+	s.must(201, "POST", "/api/shared", token, patch("Gong"))
+	if got := s.must(200, "GET", "/api/account", token, nil); got["declared"] != true {
+		t.Errorf("after: %v", got)
+	}
+	s.must(401, "GET", "/api/account", "", nil)
 }
 
 // Neither codes nor tokens may be readable in the files.
@@ -307,7 +345,7 @@ func TestReopenKeepsEverything(t *testing.T) {
 
 func TestLimits(t *testing.T) {
 	s := newSite(t)
-	_, token := s.account()
+	_, token := s.declared()
 	id, err := s.store.Account(token)
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +404,7 @@ func TestLimiter(t *testing.T) {
 // Many at once: nothing is lost and nobody gets "database is locked".
 func TestConcurrentUse(t *testing.T) {
 	s := newSite(t)
-	_, token := s.account()
+	_, token := s.declared()
 	id, err := s.store.Account(token)
 	if err != nil {
 		t.Fatal(err)
