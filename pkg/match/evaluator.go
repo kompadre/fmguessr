@@ -56,6 +56,16 @@ func (e *Evaluator) forFinish() *Evaluator {
 	return finish
 }
 
+// forAttack returns an evaluator for the same target to which the attack matters most. Its scores
+// do not compare with those of any other evaluator.
+func (e *Evaluator) forAttack() *Evaluator {
+	sharp := e.releasedAt(e.Gate)
+	sound, attack := *e.sound, *e.sound.attack
+	attack.weight = lastAttackWeight
+	sound.attack, sharp.sound = &attack, &sound
+	return sharp
+}
+
 // hearsRelease tells whether the target still sounds after the key is let go.
 func (e *Evaluator) hearsRelease() bool {
 	return e.Gate > 0 && (e.End == 0 || e.Gate < e.End)

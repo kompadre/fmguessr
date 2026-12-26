@@ -10,10 +10,14 @@ const (
 	attackFrames = 20
 	attackShift  = 2 // frames by which an attack may come early or late
 	attackWeight = 0.3
+	// The last climb listens to the attack this much. From the start it would cost the spectrum
+	// and the loudness curve, because the search then settles for other kinds of sounds.
+	lastAttackWeight = 2
 )
 
 // attack holds what the ear gets of the start of the target.
 type attack struct {
+	weight  float64 // in the score
 	bands   soundBands
 	hearing []float64
 	loudest float64
@@ -22,7 +26,7 @@ type attack struct {
 }
 
 func newAttack(target []float64, note uint8) *attack {
-	a := &attack{bands: soundBands{size: 512, hop: attackHop}}
+	a := &attack{weight: attackWeight, bands: soundBands{size: 512, hop: attackHop}}
 	if note < 45 {
 		a.bands.size = 1024 // must hold a whole period
 	}

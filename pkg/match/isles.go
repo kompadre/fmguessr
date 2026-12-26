@@ -53,15 +53,21 @@ func (s *Isles) Run(ctx context.Context, in MatcherInput) MatcherResult {
 				settlers[i] = tradePairs(ctx, in.Eval, settlers[i], all)
 			}
 		}
+		eval := in.Eval
 		if stage == len(isleRounds)-1 {
 			// Slow noise finds the way to good patches, but it must not stay.
 			in.Eval = in.Eval.forFinish()
+			eval = in.Eval.forAttack()
+			rescoreIsles(ctx, eval, settlers)
 			for i := range settlers {
-				settlers[i] = withFastNoise(ctx, in.Eval, settlers[i])
+				settlers[i] = withFastNoise(ctx, eval, settlers[i])
 			}
 		}
 		for i := range settlers {
-			settlers[i].best, settlers[i].size = climbOn(ctx, in.Eval, settlers[i].best, plan.rounds, settlers[i].size, rng)
+			settlers[i].best, settlers[i].size = climbOn(ctx, eval, settlers[i].best, plan.rounds, settlers[i].size, rng)
+		}
+		if eval != in.Eval {
+			rescoreIsles(ctx, in.Eval, settlers) // to compare with the others again
 		}
 		if in.Config.Verbose {
 			for _, i := range settlers {
@@ -89,6 +95,14 @@ func (s *Isles) Run(ctx context.Context, in MatcherInput) MatcherResult {
 		fmt.Printf("[%dms] Isles: %.6f from %s (was %.6f)\n", logMs(), settlers[0].best.Fitness, settlers[0].kind, in.Cohort.Best.Fitness)
 	}
 	return result
+}
+
+// rescoreIsles gives the isles the scores of another evaluator.
+func rescoreIsles(ctx context.Context, eval *Evaluator, isles []isle) {
+	for i := range isles {
+		isles[i].best = isles[i].best.Copy() // the old one may be in use elsewhere
+		isles[i].best.Fitness = eval.Fitness(ctx, isles[i].best)
+	}
 }
 
 func sortIsles(isles []isle) {

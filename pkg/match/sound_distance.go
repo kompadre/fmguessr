@@ -185,7 +185,7 @@ func (s *soundTarget) distance(candidate []float64) float64 {
 	for i, v := range loudnessCurve(candidate) {
 		levelErr += math.Abs(v - s.level[i])
 	}
-	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20 + flutterWeight*flutterErr + attackWeight*s.attack.difference(candidate, s.rms/rms)
+	return math.Sqrt(left) + levelErr/float64(max(1, len(s.level)))/20 + flutterWeight*flutterErr + s.attack.weight*s.attack.difference(candidate, s.rms/rms)
 }
 
 // loudnessCurve returns the level every 10 ms, in dB below the loudest moment, down to -50.

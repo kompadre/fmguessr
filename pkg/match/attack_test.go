@@ -32,3 +32,28 @@ func TestAttackHearsClick(t *testing.T) {
 		t.Errorf("5 ms late %.3f (want about 0), click missing %.3f (want at least 0.2)", lateBy, missingBy)
 	}
 }
+
+// The last climb weighs the attack more, without changing how anything else is scored.
+func TestForAttackWeighsAttackMore(t *testing.T) {
+	const note = 53
+	truth := threePairPatch()
+	slow := truth.Copy()
+	for op := range slow.Ops {
+		slow.Ops[op].Rate1 = 45
+	}
+	eval := evaluatorFor(truth, note, 2*time.Second)
+	ctx := context.Background()
+	before := eval.Fitness(ctx, slow)
+	sharp := eval.forAttack()
+	norm, _ := eval.render(slow)
+	want := (lastAttackWeight - attackWeight) * eval.sound.attack.difference(norm, 1)
+	if got := sharp.Fitness(ctx, slow) - before; got < want*0.8 || got > want*1.2 {
+		t.Errorf("the attack adds %.3f, want about %.3f", got, want)
+	}
+	if after := eval.Fitness(ctx, slow); after != before {
+		t.Errorf("the score of the other evaluator changed from %.4f to %.4f", before, after)
+	}
+	if f := sharp.Fitness(ctx, truth); f > 1e-6 {
+		t.Errorf("the target itself scores %g", f)
+	}
+}
