@@ -20,6 +20,7 @@ DX7 FM synthesizer patch matcher. Takes a target WAV apart into operator pairs, 
 ## Build
 
 ```bash
+git submodule update --init   # Fetch the DX7 engine (external/msfa-engine)
 make          # Build all tools
 make test     # Run all tests
 ```
@@ -83,7 +84,7 @@ v1 files still load, and `-sync-tags` backfills them.
 
 Before any of that, each ingested voice gets a **distinctness nudge** (`pkg/match/nudge.go`): the
 spare bits the engine provably discards — the operator curve bits masked off in
-`external/msfa/patch.cc UnpackPatch`, and bit 7 of byte 116 masked off in `dx7note.cc` — are set to
+`external/msfa-engine/src/patch.cc UnpackPatch`, and bit 7 of byte 116 masked off in `dx7note.cc` — are set to
 a fixed pattern. The renders stay bit-identical (proven in `TestNudgeVoiceBytesRendersIdentically`),
 so fingerprints, timbre features and tags are unaffected, and an index built before the nudge still
 dedups against freshly indexed copies of the same library. The nudge also runs at the **write

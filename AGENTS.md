@@ -109,6 +109,12 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - Probe endpoint: truncates WAV to 2s window centered on energy peak, extracts F0 from peak frame via `DetectPitchFrame`. No codebook matching (handled by CodebookSearch step). Returns timing fields (`read_ms`, `decode_ms`, `probe_ms`) and `peak_f0_hz`.
 - NEVER write match results into the codebook, not even behind a flag: it holds vetted patches only. `cmd/index` is the only writer. `TestMatchingNeverChangesCodebook` guards this.
 
+**The engine** is its own repository, `msfa-engine`, shared with openpatches and pinned here as the submodule `external/msfa-engine`. `pkg/msfa` is the Go side; it holds symlinks to the engine's sources, because Go would not notice changes outside the package folder.
+- Change the engine in `msfa-engine`, where its tests are, never in the submodule. Then `git -C external/msfa-engine fetch && git -C external/msfa-engine checkout <commit>`, and commit the new pin here.
+- A new source file in the engine needs a symlink in `pkg/msfa`.
+- `InitGlobal` turns patch transpose on; openpatches keeps it off for the sake of saved projects. There is no release limit here, only in the browser.
+- If renders change, the codebook has to be refreshed (`./index -refresh -tags=false`).
+
 **MSFA DX7 synth architecture (multitimbral):**
 - 16 MIDI channels, 32 patch slots, 16 polyphonic voices, 16 LFOs.
 - Fixed channel→slot mapping: channel N always reads from slot N. Set at init via `ProgramChange(ch, ch)`.

@@ -7,7 +7,7 @@ package match
 //
 // "Provably never reads" is not a guess — it comes from the engine's own unpacker, in two places:
 //
-//	external/msfa/patch.cc UnpackPatch:
+//	external/msfa-engine/src/patch.cc UnpackPatch:
 //	  bulk[op*17+11] -> & 3 (right curve) and (>>2)&3 (left curve): BITS 4..7 ARE MASKED OFF
 //	dx7note.cc:180:
 //	  pitchmodsens_ = pitchmodsenstab[patch[143] & 7]  where patch[143] = bulk[116]>>4: BIT 7 OF

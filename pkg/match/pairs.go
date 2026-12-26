@@ -422,7 +422,7 @@ func fitEnvelope(curve, weights []float64, hop, release int, modulator bool) [8]
 
 var lowLevels = [20]int{0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46}
 
-// simulateEnvelope mirrors external/msfa/env.cc: the level in dB below maximum at every hop, for an
+// simulateEnvelope mirrors external/msfa-engine/src/env.cc: the level in dB below maximum at every hop, for an
 // operator at full output level. release is the sample at which the key is let go, 0 = never.
 func simulateEnvelope(env [8]uint8, out []float64, hop, release int) {
 	const (

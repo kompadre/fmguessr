@@ -1,6 +1,6 @@
 package match
 
-// The DX7 pitch envelope as our engine plays it (external/msfa/pitchenv.cc).
+// The DX7 pitch envelope as our engine plays it (external/msfa-engine/src/pitchenv.cc).
 
 // Voice bytes of the pitch envelope.
 const (

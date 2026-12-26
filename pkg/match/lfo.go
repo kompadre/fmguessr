@@ -2,7 +2,7 @@ package match
 
 import "math"
 
-// The DX7 LFO as our engine plays it (external/msfa/lfo.cc, dx7note.cc).
+// The DX7 LFO as our engine plays it (external/msfa-engine/src/lfo.cc, dx7note.cc).
 
 const (
 	lfoBlock = 64    // samples per LFO step

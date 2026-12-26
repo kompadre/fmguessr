@@ -14,7 +14,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/kompadre/fmguessr/external/msfa"
+	"github.com/kompadre/fmguessr/pkg/msfa"
 )
 
 // CodebookEntry represents a pre-computed patch thumbnail in the index.

@@ -3,7 +3,7 @@ package match
 import (
 	"time"
 
-	"github.com/kompadre/fmguessr/external/msfa"
+	"github.com/kompadre/fmguessr/pkg/msfa"
 )
 
 // RenderSampleRate is the fixed sample rate used for rendering.
@@ -82,34 +82,22 @@ func RenderCandidatesParallel(candidates []*Candidate, noteNum uint8, duration t
 
 	// Allocate per-channel output buffers (int32 pre-clip, pre-filter)
 	chBufs := make([][]int32, n)
+	sustain, drain := make([][]int32, n), make([][]int32, n)
 	for ch := 0; ch < n; ch++ {
 		chBufs[ch] = make([]int32, totalSamples)
+		sustain[ch], drain[ch] = chBufs[ch][:sustainSamples], chBufs[ch][sustainSamples:]
 	}
 
-	// 1. Render sustain period in ONE single GetSamples call (processes Note On)
-	mixedSustain := make([]int16, sustainSamples)
-	synth.GetSamples(mixedSustain)
-
-	// Read per-channel sustain audio
-	for ch := 0; ch < n; ch++ {
-		synth.GetChannelSamples(ch, chBufs[ch][:sustainSamples])
-	}
+	// 1. Render sustain period (processes Note On)
+	synth.GetChannelSamples(sustain)
 
 	// 2. Send Note Off to all active channels
 	for ch := 0; ch < n; ch++ {
 		synth.WriteMidi([]byte{0x80 | byte(ch), noteNum, 0})
 	}
 
-	// 3. Render release tail in ONE single GetSamples call (processes Note Off)
-	mixedDrain := make([]int16, drainSamples)
-	synth.GetSamples(mixedDrain)
-
-	// Read per-channel release audio
-	drainSlice := make([]int32, drainSamples)
-	for ch := 0; ch < n; ch++ {
-		synth.GetChannelSamples(ch, drainSlice)
-		copy(chBufs[ch][sustainSamples:], drainSlice)
-	}
+	// 3. Render release tail (processes Note Off)
+	synth.GetChannelSamples(drain)
 
 	// Convert int32 pre-clip to float64 normalized
 	// The int16 output path does: (raw >> 4) >> 9 = raw >> 13, then /32768 for float

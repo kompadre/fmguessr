@@ -1,0 +1,3 @@
+[submodule "external/msfa-engine"]
+	path = external/msfa-engine
+	url = ../msfa-engine

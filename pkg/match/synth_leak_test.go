@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kompadre/fmguessr/external/msfa"
+	"github.com/kompadre/fmguessr/pkg/msfa"
 )
 
 // Every render creates a synth, so a match goes through thousands of them.

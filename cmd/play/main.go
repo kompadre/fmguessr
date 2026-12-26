@@ -12,7 +12,7 @@ import (
 	"github.com/go-audio/audio"
 	"github.com/go-audio/wav"
 	"github.com/kompadre/fmguessr/external/miniaudio"
-	"github.com/kompadre/fmguessr/external/msfa"
+	"github.com/kompadre/fmguessr/pkg/msfa"
 	"github.com/kompadre/fmguessr/pkg/match"
 )
 

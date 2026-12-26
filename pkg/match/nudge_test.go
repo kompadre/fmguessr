@@ -5,7 +5,7 @@ package match
 //
 // The load-bearing claim of the whole feature is TestNudgeVoiceBytesRendersIdentically: two patch
 // byte strings that differ must render to identical samples — because the bits we set are masked off
-// before the synth ever sees them (external/msfa/patch.cc and dx7note.cc, cited in nudge.go).
+// before the synth ever sees them (external/msfa-engine/src/patch.cc and dx7note.cc, cited in nudge.go).
 
 import (
 	"bytes"
