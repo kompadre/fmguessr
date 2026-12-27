@@ -165,9 +165,10 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - WASM: `html/synth/wasm/msfa.wasm` (zig c++ build). Binary fetched on main thread, passed to AudioWorklet via `processorOptions`. Static buffers: `get_patch_buffer()`, `load_voice_from_buffer()`. Voice stealing with 64-sample fade-out.
 
 **Shared projects (`pkg/share`, on with `-db <file>`):** what OpenPatches users publish, and their accounts, in one SQLite file. Knows nothing of the matcher. Endpoints are described in openpatches' `API.md`.
-- An account is a code of six random words; only its hash is stored. Never store or log a code, a token, an address or anything else about a person.
+- An account is a code of six random words; only its hash is stored. Never store or log a code, a token, an address or anything else about a person, apart from the name and colour they chose for others to see.
 - Nothing is published before the account has declared to be responsible for what it shares (`Declare`; `Publish` checks it).
 - Private items exist for their owner only: every query that reads `shared` for a request goes through the condition `visible`. A new version never changes who sees an item.
+- Synced projects (`sync.go`) are apart from the shared items. An upload names the version it was made from; any other current version refuses it (409), so nothing is overwritten unseen.
 - Every kind has a size limit (`maxDoc`), every account another one (`maxAccountBytes`), and `maxBody` ends the reading of a request.
 - `checkDocument` decides what is accepted and removes what must not be public (`jobs` name the user's recordings).
 - Change the tables by a new entry in `steps`, never by editing `schema`: there is live data.

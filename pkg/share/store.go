@@ -1,8 +1,9 @@
 // Package share keeps what OpenPatches users publish, projects and single
 // patches, in one SQLite file, and the accounts they publish with.
 //
-// An account is a code of six random words and nothing else: no name, no
-// address. Only a hash of the code is stored, so a lost code is lost.
+// An account is a code of six random words: no address, and a name only if the
+// user has chosen one for others to see. Only a hash of the code is stored, so
+// a lost code is lost.
 package share
 
 import (
@@ -137,6 +138,18 @@ CREATE INDEX shared_tags_key ON shared_tags(key);
 // steps[i] leads from version i+1 to i+2.
 var steps = []string{
 	"ALTER TABLE shared ADD COLUMN private INTEGER NOT NULL DEFAULT 0",
+	`CREATE TABLE synced (
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		id         TEXT NOT NULL, -- the project's own, the same in every browser
+		name       TEXT NOT NULL,
+		version    TEXT NOT NULL, -- another one with every upload
+		modified   INTEGER NOT NULL,
+		size       INTEGER NOT NULL,
+		doc        BLOB NOT NULL,
+		PRIMARY KEY (account_id, id)
+	)`,
+	`ALTER TABLE accounts ADD COLUMN alias TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE accounts ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
 }
 
 // Open opens the database at path and creates it if there is none.
@@ -336,14 +349,26 @@ func (s *Store) DeleteAccount(account int64) error {
 	return nil
 }
 
-// Declared tells whether the account has declared to be responsible for what
-// it shares.
-func (s *Store) Declared(account int64) (bool, error) {
-	var at int64
-	if err := s.db.QueryRow("SELECT declared FROM accounts WHERE id = ?", account).Scan(&at); err != nil {
-		return false, fmt.Errorf("read account: %w", err)
+// Profile is what the user has told about themselves.
+type Profile struct {
+	Declared bool   `json:"declared"` // to be responsible for what they share
+	Alias    string `json:"alias"`    // the name others see; "" = none chosen
+	Color    string `json:"color"`
+}
+
+func (s *Store) Profile(account int64) (Profile, error) {
+	var p Profile
+	if err := s.db.QueryRow("SELECT declared > 0, alias, color FROM accounts WHERE id = ?", account).Scan(&p.Declared, &p.Alias, &p.Color); err != nil {
+		return p, fmt.Errorf("read account: %w", err)
 	}
-	return at > 0, nil
+	return p, nil
+}
+
+func (s *Store) SetName(account int64, alias, color string) error {
+	if _, err := s.db.Exec("UPDATE accounts SET alias = ?, color = ? WHERE id = ?", alias, color, account); err != nil {
+		return fmt.Errorf("name account: %w", err)
+	}
+	return nil
 }
 
 // Declare records that declaration, once.
@@ -372,13 +397,8 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 		if declared == 0 && !it.Private {
 			return ErrDeclare
 		}
-		var total, own int64
-		if err := tx.QueryRow("SELECT COALESCE(SUM(size), 0), COALESCE(SUM(size) FILTER (WHERE account_id = ?), 0) FROM shared WHERE id <> ?",
-			account, id).Scan(&total, &own); err != nil {
-			return fmt.Errorf("measure documents: %w", err)
-		}
-		if total+int64(len(doc)) > maxTotalBytes || own+int64(len(doc)) > maxAccountBytes {
-			return ErrFull
+		if err := hasRoom(tx, account, len(doc), id, ""); err != nil {
+			return err
 		}
 		if id != "" {
 			err := tx.QueryRow("SELECT created FROM shared WHERE id = ? AND account_id = ? AND kind = ? AND private = ?", id, account, it.Kind, it.Private).Scan(&it.Created)
@@ -423,6 +443,22 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 		return Item{}, err
 	}
 	return it, nil
+}
+
+// hasRoom tells whether a document of that size fits, in the account and in
+// all. It replaces the shared item or the synced project named, if any.
+func hasRoom(tx *sql.Tx, account int64, size int, shared, synced string) error {
+	var total, own int64
+	if err := tx.QueryRow(`SELECT COALESCE(SUM(size), 0), COALESCE(SUM(size) FILTER (WHERE account_id = ?1), 0) FROM (
+			SELECT account_id, size FROM shared WHERE id <> ?2
+			UNION ALL SELECT account_id, size FROM synced WHERE account_id <> ?1 OR id <> ?3)`,
+		account, shared, synced).Scan(&total, &own); err != nil {
+		return fmt.Errorf("measure documents: %w", err)
+	}
+	if total+int64(size) > maxTotalBytes || own+int64(size) > maxAccountBytes {
+		return ErrFull
+	}
+	return nil
 }
 
 // visible is the condition for what an account (0 = nobody) may see.

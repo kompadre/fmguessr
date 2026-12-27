@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,13 +23,14 @@ const (
 	listTags  = 60
 )
 
-// API serves a Store under /api/account, /api/login, /api/logout and
-// /api/shared.
+// API serves a Store under /api/account, /api/login, /api/logout,
+// /api/shared and /api/synced (sync.go).
 type API struct {
 	store    *Store
 	accounts *limiter
 	logins   *limiter
 	writes   *limiter
+	syncs    *limiter
 	hashing  chan struct{} // codes are slow to hash: two at a time
 }
 
@@ -38,6 +40,7 @@ func NewAPI(store *Store) *API {
 		accounts: newLimiter(5, time.Hour),
 		logins:   newLimiter(10, 10*time.Minute),
 		writes:   newLimiter(60, time.Hour),
+		syncs:    newLimiter(300, time.Hour),
 		hashing:  make(chan struct{}, 2),
 	}
 }
@@ -45,6 +48,7 @@ func NewAPI(store *Store) *API {
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account", a.createAccount)
 	mux.HandleFunc("GET /api/account", a.describeAccount)
+	mux.HandleFunc("PUT /api/account", a.nameAccount)
 	mux.HandleFunc("DELETE /api/account", a.deleteAccount)
 	mux.HandleFunc("POST /api/login", a.login)
 	mux.HandleFunc("POST /api/logout", a.logout)
@@ -54,6 +58,10 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/shared/{id}", a.document)
 	mux.HandleFunc("PUT /api/shared/{id}", a.publish)
 	mux.HandleFunc("DELETE /api/shared/{id}", a.remove)
+	mux.HandleFunc("GET /api/synced", a.listSynced)
+	mux.HandleFunc("GET /api/synced/{id}", a.getSynced)
+	mux.HandleFunc("PUT /api/synced/{id}", a.putSynced)
+	mux.HandleFunc("DELETE /api/synced/{id}", a.deleteSynced)
 }
 
 func reply(w http.ResponseWriter, status int, body any) {
@@ -134,12 +142,35 @@ func (a *API) describeAccount(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	declared, err := a.store.Declared(id)
+	p, err := a.store.Profile(id)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]bool{"declared": declared})
+	reply(w, http.StatusOK, p)
+}
+
+var isColor = regexp.MustCompile(`^#[0-9a-f]{6}$`).MatchString
+
+func (a *API) nameAccount(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.account(w, r, true)
+	if !ok || !a.allowed(w, r, a.syncs) {
+		return
+	}
+	var req struct{ Alias, Color string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
+		refuse(w, http.StatusBadRequest, "The request is not readable JSON")
+		return
+	}
+	if req.Color != "" && !isColor(req.Color) {
+		refuse(w, http.StatusBadRequest, "That is not a colour")
+		return
+	}
+	if err := a.store.SetName(id, clean(req.Alias, maxAuthor), req.Color); err != nil {
+		fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) deleteAccount(w http.ResponseWriter, r *http.Request) {
@@ -244,6 +275,29 @@ func (a *API) document(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(doc)
 }
 
+// readBody reads a request with a document in it, but never more than
+// maxBody. If it cannot, it answers itself.
+func readBody(w http.ResponseWriter, r *http.Request, into any) bool {
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(into)
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		refuseDocument(w, errTooBig)
+	case err != nil:
+		refuse(w, http.StatusBadRequest, "The request is not readable JSON")
+	}
+	return err == nil
+}
+
+// refuseDocument answers for an error of checkDocument.
+func refuseDocument(w http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, errTooBig) {
+		status = http.StatusRequestEntityTooLarge
+	}
+	refuse(w, status, "This cannot be stored: "+err.Error())
+}
+
 // publish serves both POST (a new item) and PUT (a new version of one).
 func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 	account, ok := a.account(w, r, true)
@@ -257,13 +311,7 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 		Declare      bool
 		Private      bool
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&req); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			refuse(w, http.StatusRequestEntityTooLarge, "This cannot be stored: "+errTooBig.Error())
-			return
-		}
-		refuse(w, http.StatusBadRequest, "The request is not readable JSON")
+	if !readBody(w, r, &req) {
 		return
 	}
 	it := Item{Name: clean(req.Name, maxName), Author: clean(req.Author, maxAuthor), Tags: cleanTags(req.Tags), Private: req.Private}
@@ -273,11 +321,7 @@ func (a *API) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, summary, doc, err := checkDocument(req.Doc, req.Private)
 	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, errTooBig) {
-			status = http.StatusRequestEntityTooLarge
-		}
-		refuse(w, status, "This cannot be stored: "+err.Error())
+		refuseDocument(w, err)
 		return
 	}
 	it.Kind, it.Summary = kind, summary

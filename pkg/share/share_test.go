@@ -608,6 +608,27 @@ func TestDeleteAccount(t *testing.T) {
 	}
 }
 
+func TestName(t *testing.T) {
+	s := newSite(t)
+	code, ann := s.account()
+	_, bob := s.account()
+	at := "/api/account"
+	if got := s.must(200, "GET", at, ann, nil); got["alias"] != "" || got["color"] != "" || got["declared"] != false {
+		t.Errorf("a new account: %v", got)
+	}
+	s.must(204, "PUT", at, ann, object{"alias": "  Ann\u202e  of " + strings.Repeat("x", 50), "color": "#3b8fd1"})
+	// The same wherever one logs in, and nobody else's.
+	elsewhere := s.must(200, "POST", "/api/login", "", object{"code": code})["token"].(string)
+	if got := s.must(200, "GET", at, elsewhere, nil); got["alias"] != "Ann of "+strings.Repeat("x", 17) || got["color"] != "#3b8fd1" {
+		t.Errorf("elsewhere: %v", got)
+	}
+	if got := s.must(200, "GET", at, bob, nil); got["alias"] != "" {
+		t.Errorf("another account: %v", got)
+	}
+	s.must(400, "PUT", at, ann, object{"alias": "Ann", "color": "red;}"})
+	s.must(401, "PUT", at, "", object{"alias": "Ann"})
+}
+
 // A database of the first version is brought up to date with all it holds.
 func TestMigrateFromVersion1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "share.db")
@@ -634,6 +655,84 @@ func TestMigrateFromVersion1(t *testing.T) {
 		if doc, err := store.Document(0, "old"); err != nil || string(doc) != "{}" {
 			t.Errorf("document %q, %v", doc, err)
 		}
+		if p, err := store.Profile(7); err != nil || p != (Profile{}) {
+			t.Errorf("account %v, %v", p, err)
+		}
 		store.Close()
+	}
+}
+
+func TestSynced(t *testing.T) {
+	s := newSite(t)
+	_, ann := s.account()
+	_, bob := s.declared()
+	put := func(name, base string, modified int64) object {
+		p := project(name)
+		return object{"name": name, "base": base, "modified": modified, "doc": p["doc"]}
+	}
+	const at = "/api/synced/prj_1"
+	s.must(401, "GET", "/api/synced", "", nil)
+	s.must(401, "PUT", at, "", put("x", "", 0))
+
+	first := s.must(200, "PUT", at, ann, put("Song", "", 1000))
+	if first["name"] != "Song" || first["modified"] != 1000.0 || first["version"] == "" || first["doc"] != nil {
+		t.Errorf("stored as %v", first)
+	}
+	v1 := first["version"].(string)
+	v2 := s.must(200, "PUT", at, ann, put("Song 2", v1, time.Now().Add(time.Hour).UnixMilli()))
+	if v2["version"] == v1 || int64(v2["modified"].(float64)) > time.Now().UnixMilli() {
+		t.Errorf("second version: %v", v2)
+	}
+
+	// Based on an old version, or on none: refused, with what is there.
+	for _, base := range []string{v1, "", "made-up"} {
+		got := s.must(409, "PUT", at, ann, put("Mine", base, 2000))
+		if item := got["item"].(object); item["version"] != v2["version"] || item["name"] != "Song 2" {
+			t.Errorf("base %q: %v", base, got)
+		}
+	}
+	doc := fmt.Sprint(s.must(200, "GET", at, ann, nil))
+	if !strings.Contains(doc, "Bass") || strings.Contains(doc, "secret") {
+		t.Errorf("document: %s", doc)
+	}
+
+	// Another account has its own under the same id, and sees nothing of this.
+	s.must(404, "GET", at, bob, nil)
+	s.must(200, "PUT", at, bob, put("Bob's", "", 0))
+	s.must(204, "DELETE", at, bob, nil)
+	if items := s.must(200, "GET", "/api/synced", ann, nil)["items"].([]any); len(items) != 1 || items[0].(object)["name"] != "Song 2" {
+		t.Errorf("Ann's: %v", items)
+	}
+	if got := s.names("/api/shared", ann); got != "" {
+		t.Errorf("among the shared: %q", got)
+	}
+
+	s.must(400, "PUT", at, ann, object{"name": "x", "doc": patch("p")["doc"]})
+	s.must(400, "PUT", "/api/synced/a%20b", ann, put("x", "", 0))
+	big := put("x", "", 0)
+	big["doc"].(object)["junk"] = strings.Repeat("x", maxDoc[KindProject])
+	s.must(413, "PUT", at, ann, big)
+
+	// Removed elsewhere: a later version does not bring it back by itself.
+	s.must(204, "DELETE", at, ann, nil)
+	s.must(404, "PUT", at, ann, put("Song 3", v2["version"].(string), 0))
+	s.must(200, "PUT", at, ann, put("Song 3", "", 0))
+
+	// It counts, and it goes with the account.
+	id, err := s.store.Account(ann)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.db.Exec("UPDATE synced SET size = ? WHERE account_id = ?", maxAccountBytes, id); err != nil {
+		t.Fatal(err)
+	}
+	s.must(507, "PUT", "/api/synced/prj_2", ann, put("x", "", 0))
+	private := patch("p")
+	private["private"] = true
+	s.must(507, "POST", "/api/shared", ann, private)
+	s.must(204, "DELETE", "/api/account", ann, nil)
+	var left int
+	if err := s.store.db.QueryRow("SELECT COUNT(*) FROM synced").Scan(&left); err != nil || left != 0 {
+		t.Errorf("left: %d, %v", left, err)
 	}
 }
