@@ -20,7 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kompadre/fmguessr/pkg/exports"
 	"github.com/kompadre/fmguessr/pkg/library"
+	"github.com/kompadre/fmguessr/pkg/limit"
 	"github.com/kompadre/fmguessr/pkg/match"
 	"github.com/kompadre/fmguessr/pkg/share"
 	"github.com/kompadre/fmguessr/pkg/voice"
@@ -39,6 +41,7 @@ type ServerConfig struct {
 	ClassifierPath string
 	BudgetSeconds  float64
 	ExportDir      string
+	ExportBytes    int64   // What the export directory may hold, 0 = no limit
 	ModelData      []byte  // Embedded ONNX model bytes (overrides ModelPath)
 	OptMargin      float64 // Skip optimization on candidates worse than best * (1 + margin)
 }
@@ -83,7 +86,24 @@ type Job struct {
 	sampleRate   int
 	overrides    match.FeatureOverrides
 	createdAt    time.Time
+	client       string // Whose it is, until it is done; never stored
 }
+
+// unfinished tells whether the job still waits or runs. Needs the server's lock.
+func (j *Job) unfinished() bool {
+	return j.Status == "queued" || j.Status == "processing"
+}
+
+// done forgets what only the matching needed. Needs the server's lock.
+func (j *Job) done() {
+	j.audioSamples, j.client = nil, ""
+}
+
+const (
+	maxPlay       = 10 * time.Second // Longest note /api/play renders
+	maxUnfinished = 2                // Matches of one visitor
+	keepExports   = time.Hour
+)
 
 type Server struct {
 	mu          sync.RWMutex
@@ -91,17 +111,23 @@ type Server struct {
 	jobQueue    chan *Job
 	cfg         ServerConfig
 	exportDir   string
+	exports     *exports.Folder
 }
 
 func NewServer(cfg ServerConfig) *Server {
 	absExport, _ := filepath.Abs(cfg.ExportDir)
-	_ = os.MkdirAll(absExport, 0755)
+	folder, err := exports.Open(absExport, cfg.ExportBytes)
+	if err != nil {
+		log.Fatalf("FATAL: %v\n", err)
+	}
+	folder.Tidy(keepExports)
 
 	s := &Server{
 		jobs:        make(map[string]*Job),
 		jobQueue:    make(chan *Job, cfg.MaxQueue),
 		cfg:         cfg,
 		exportDir:   absExport,
+		exports:     folder,
 	}
 
 	// Start single-worker processing goroutine
@@ -177,8 +203,9 @@ func (s *Server) processJob(job *Job) {
 	job.Phase = "Initializing Matcher"
 	s.mu.Unlock()
 
-	jobDir := filepath.Join(s.exportDir, job.ID)
-	if err := os.MkdirAll(jobDir, 0755); err != nil {
+	jobDir, err := s.exports.Make(job.ID)
+	defer s.exports.Done(job.ID)
+	if err != nil {
 		s.failJob(job, fmt.Sprintf("failed to create export directory: %v", err))
 		return
 	}
@@ -357,6 +384,7 @@ func (s *Server) processJob(job *Job) {
 	job.TimbralMatches = timbralMatches
 	job.FullMatches = fullMatches
 	job.Favorites = favoriteMatches
+	job.done()
 	s.mu.Unlock()
 
 	// Persist job result for recovery after server restart
@@ -370,6 +398,7 @@ func (s *Server) failJob(job *Job, errMsg string) {
 	s.mu.Lock()
 	job.Status = "failed"
 	job.Error = errMsg
+	job.done()
 	s.mu.Unlock()
 }
 
@@ -379,30 +408,32 @@ func (s *Server) cleanupLoop() {
 		s.mu.Lock()
 		now := time.Now()
 		for id, job := range s.jobs {
-			if now.Sub(job.createdAt) > 1*time.Hour {
+			if now.Sub(job.createdAt) > keepExports && !job.unfinished() {
 				delete(s.jobs, id)
-				jobDir := filepath.Join(s.exportDir, id)
-				_ = os.RemoveAll(jobDir)
 			}
 		}
 		s.mu.Unlock()
 
-		// Prune stale play/morph/export directories (>1 hour old)
-		entries, _ := os.ReadDir(s.exportDir)
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			if strings.HasPrefix(name, "play_") || strings.HasPrefix(name, "morph_") || strings.HasPrefix(name, "export_") {
-				dirPath := filepath.Join(s.exportDir, name)
-				info, err := os.Stat(dirPath)
-				if err == nil && now.Sub(info.ModTime()) > 1*time.Hour {
-					os.RemoveAll(dirPath)
-				}
-			}
-		}
+		// Also what is left from before a restart
+		s.exports.Tidy(keepExports)
 	}
+}
+
+// limited lets every visitor make as many POST requests as l allows.
+func limited(l *limit.Limiter, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && !l.Allow(limit.Client(r)) {
+			refuse(w, "Too many requests, wait a while")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func refuse(w http.ResponseWriter, why string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": why})
 }
 
 // HTTP Route Handlers
@@ -484,6 +515,18 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	client, theirs := limit.Client(r), 0
+	for _, j := range s.jobs {
+		if j.unfinished() && j.client == client {
+			theirs++
+		}
+	}
+	if theirs >= maxUnfinished {
+		s.mu.Unlock()
+		refuse(w, fmt.Sprintf("%d of your sounds are still being matched. Try again when one is done", theirs))
+		return
+	}
+
 	overrides := parseFormOverrides(r)
 
 	jobID := fmt.Sprintf("job_%d_%d", time.Now().Unix(), time.Now().Nanosecond()%1000000)
@@ -495,6 +538,7 @@ func (s *Server) handleMatch(w http.ResponseWriter, r *http.Request) {
 		sampleRate:    sampleRate,
 		overrides:     overrides,
 		createdAt:     time.Now(),
+		client:        client,
 	}
 
 	s.jobs[jobID] = job
@@ -803,10 +847,7 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 	gateDur := 500 * time.Millisecond
 	totalDur := 3 * time.Second
 	if req.DurationMs > 0 {
-		durMs := req.DurationMs
-		if durMs < 300 {
-			durMs = 300
-		}
+		durMs := min(max(req.DurationMs, 300), int(maxPlay/time.Millisecond))
 		gateDur = time.Duration(float64(durMs)*0.6) * time.Millisecond
 		totalDur = time.Duration(durMs) * time.Millisecond
 	}
@@ -814,8 +855,12 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 
 	// Save WAV to exports
 	playID := fmt.Sprintf("play_%d", time.Now().UnixNano())
-	playDir := filepath.Join(s.exportDir, playID)
-	os.MkdirAll(playDir, 0755)
+	playDir, err := s.exports.Make(playID)
+	defer s.exports.Done(playID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%v"}`, err), http.StatusInsufficientStorage)
+		return
+	}
 	wavPath := filepath.Join(playDir, "play.wav")
 	if err := match.SaveWav(wavPath, audio, match.RenderSampleRate); err != nil {
 		http.Error(w, fmt.Sprintf(`{"error":"save wav: %v"}`, err), http.StatusInternalServerError)
@@ -958,8 +1003,12 @@ func (s *Server) handleMorph(w http.ResponseWriter, r *http.Request) {
 
 	// Export morphed patch as .syx
 	morphID := fmt.Sprintf("morph_%d", time.Now().UnixNano())
-	morphDir := filepath.Join(s.exportDir, morphID)
-	os.MkdirAll(morphDir, 0755)
+	morphDir, err := s.exports.Make(morphID)
+	defer s.exports.Done(morphID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%v"}`, err), http.StatusInsufficientStorage)
+		return
+	}
 
 	syxPath := filepath.Join(morphDir, "morphed.syx")
 	syxData := result.Morphed.SysexBulkDump()
@@ -1071,8 +1120,12 @@ func (s *Server) handleExportSyx(w http.ResponseWriter, r *http.Request) {
 
 	// Save to exports
 	exportID := fmt.Sprintf("export_%d", time.Now().UnixMilli())
-	exportDir := filepath.Join(s.exportDir, exportID)
-	_ = os.MkdirAll(exportDir, 0755)
+	exportDir, err := s.exports.Make(exportID)
+	defer s.exports.Done(exportID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"%v"}`, err), http.StatusInsufficientStorage)
+		return
+	}
 	exportName := "patches"
 	if req.Name != "" {
 		exportName = match.SanitizeVoiceName(req.Name)
@@ -1136,6 +1189,7 @@ func main() {
 	classifierPath := flag.String("classifier", "", "path to patch classifier ONNX model (optional)")
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
 	exportDir := flag.String("exports", "./exports", "path to export directory for static files")
+	exportMB := flag.Int64("exports-mb", 1024, "what the export directory may hold, in MB; the oldest goes first (0=unlimited)")
 	dbPath := flag.String("db", "", "path to the SQLite database of shared projects (empty: no sharing)")
 	codebookFor := flag.String("codebook-for", "Kompadre", "who may search the codebook: the account whose name begins like this; the name is reserved for the first to take it (empty: nobody)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
@@ -1184,6 +1238,7 @@ func main() {
 		ClassifierPath: *classifierPath,
 		BudgetSeconds:  *budgetSeconds,
 		ExportDir:      *exportDir,
+		ExportBytes:    *exportMB << 20,
 		ModelData:      modelData,
 		OptMargin:      *optMargin,
 	}
@@ -1191,12 +1246,12 @@ func main() {
 	server := NewServer(cfg)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/match", server.handleMatch)
-	mux.HandleFunc("/api/probe", server.handleProbe)
-	mux.HandleFunc("/api/play", server.handlePlay)
+	mux.HandleFunc("/api/match", limited(limit.New(60, time.Hour), server.handleMatch))
+	mux.HandleFunc("/api/probe", limited(limit.New(60, 10*time.Minute), server.handleProbe))
+	mux.HandleFunc("/api/play", limited(limit.New(120, time.Minute), server.handlePlay))
 	mux.HandleFunc("/api/voice", server.handleVoice)
-	mux.HandleFunc("/api/morph", server.handleMorph)
-	mux.HandleFunc("/api/export-syx", server.handleExportSyx)
+	mux.HandleFunc("/api/morph", limited(limit.New(30, time.Minute), server.handleMorph))
+	mux.HandleFunc("/api/export-syx", limited(limit.New(30, 10*time.Minute), server.handleExportSyx))
 	mux.HandleFunc("/api/status/", server.handleStatus)
 	mux.HandleFunc("/api/health", server.handleHealth)
 	if *dbPath != "" {

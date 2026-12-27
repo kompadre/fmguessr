@@ -64,6 +64,12 @@ func holdsFloats(r io.ReadSeeker) (bool, error) {
 	}
 }
 
+// Resampling a file that claims to be far from these would take gigabytes.
+const (
+	minSampleRate = 4000
+	maxSampleRate = 384000
+)
+
 func decodeWav(r io.ReadSeeker) ([]float64, int, error) {
 	floats, err := holdsFloats(r)
 	if err != nil {
@@ -77,6 +83,9 @@ func decodeWav(r io.ReadSeeker) ([]float64, int, error) {
 
 	sampleRate := buf.Format.SampleRate
 	numChans := buf.Format.NumChannels
+	if sampleRate < minSampleRate || sampleRate > maxSampleRate || numChans < 1 {
+		return nil, 0, fmt.Errorf("%d channels at %d Hz", numChans, sampleRate)
+	}
 
 	mono := make([]float64, len(buf.Data)/numChans)
 	bitDepth := dec.BitDepth

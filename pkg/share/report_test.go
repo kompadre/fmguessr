@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kompadre/fmguessr/pkg/limit"
 )
 
 func TestReport(t *testing.T) {
@@ -93,7 +95,7 @@ func TestReportLimits(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.api.reports = newLimiter(5, time.Hour)
+	s.api.reports = limit.New(5, time.Hour)
 	s.must(503, "POST", "/api/report", "", object{"text": "x"})
 	s.operates("", "close", "3")
 	s.must(201, "POST", "/api/report", "", object{"text": "x"})
