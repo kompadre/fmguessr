@@ -871,7 +871,13 @@ func (s *Server) handlePlay(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"wav_url": wavURL})
 }
 
+// handleExports serves the files, but lists no directory: their names are all
+// that keeps one visitor's results from the others.
 func (s *Server) handleExports(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/") {
+		http.NotFound(w, r)
+		return
+	}
 	fs := http.StripPrefix("/exports/", http.FileServer(http.Dir(s.exportDir)))
 	fs.ServeHTTP(w, r)
 }

@@ -181,6 +181,7 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - `safeSyxPath()` validates resolved paths stay within export directory (blocks path traversal).
 - Job ID validated against `^job_\d{1,10}_\d{1,6}$` before filesystem access.
 - CORS: localhost origins get `*`, non-localhost get reflected origin.
+- `/exports/` serves files and never lists a directory, which would show everybody's results.
 - Limits per visitor (`pkg/limit`): a new endpoint that computes or writes goes through `limited` in `main()`. The address is only ever kept in memory. Behind a proxy it is the last one in `X-Forwarded-For`, so there must be one proxy, not two in a row.
 - What a request asks for has to have a limit of its own, too: `maxPlay` for a note, `minSampleRate` and `maxSampleRate` for a WAV (it is resampled, so a file that claims 50 Hz takes gigabytes).
 - Whatever goes into the export directory goes through `pkg/exports` (`Make`, then `Done`). It keeps to `-exports-mb` (1024) by removing the oldest (matches only for another match), and removes everything after 1h, also what is left from before a restart. Only directories named `job_*`, `play_*`, `morph_*` and `export_*` are ever removed.

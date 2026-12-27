@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"math"
 	"mime/multipart"
 	"net/http"
@@ -138,6 +139,43 @@ func TestLimited(t *testing.T) {
 	}{{"POST", "203.0.113.5", 200}, {"GET", "203.0.113.5", 200}, {"POST", "203.0.113.5", 200}, {"POST", "203.0.113.5", 429}, {"POST", "198.51.100.7", 200}} {
 		if got := call(c.method, c.from); got != c.want {
 			t.Errorf("call %d: %d, want %d", i, got, c.want)
+		}
+	}
+}
+
+func TestExportsAreNotListed(t *testing.T) {
+	s := testServer(t)
+	dir, err := s.exports.Make("job_1_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "match_1.wav"), []byte("sound"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/exports/", s.handleExports)
+	site := httptest.NewServer(mux)
+	defer site.Close()
+	for path, want := range map[string]int{
+		"/exports/job_1_1/match_1.wav": 200,
+		"/exports/":                    404,
+		"/exports":                     404,
+		"/exports//":                   404,
+		"/exports/.":                   404,
+		"/exports/index.html":          404,
+		"/exports/job_1_1":             404,
+		"/exports/job_1_1/":            404,
+		"/exports/job_1_1%2f":          404,
+		"/exports/job_1_1/index.html":  404,
+	} {
+		resp, err := http.Get(site.URL + path) // follows redirects
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != want || want == 404 && strings.Contains(string(body), "job_1_1") {
+			t.Errorf("%s: %d %s, want %d", path, resp.StatusCode, body, want)
 		}
 	}
 }
