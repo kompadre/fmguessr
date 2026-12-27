@@ -6,13 +6,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kompadre/fmguessr/pkg/voice"
 )
 
-func voice(name string, tags ...string) Voice {
+func named(name string, tags ...string) Voice {
 	v := Voice{Name: name, Tags: tags}
 	copy(v.Data[118:], name)
 	return v
 }
+
+func nothing() (map[string]bool, error) { return nil, nil }
 
 func ask(t *testing.T, l *Library, query string) (names string, more bool, first []byte) {
 	t.Helper()
@@ -42,7 +46,7 @@ func ask(t *testing.T, l *Library, query string) (names string, more bool, first
 }
 
 func TestFind(t *testing.T) {
-	l := New([]Voice{voice("Tub Bells", "bell"), voice("E.PIANO 1", "piano", "bell"), voice("bass"), voice("PIANO 2", "piano")})
+	l := New([]Voice{named("Tub Bells", "bell"), named("E.PIANO 1", "piano", "bell"), named("bass"), named("PIANO 2", "piano")}, nothing)
 	for query, want := range map[string]string{
 		"":                                   "bass,E.PIANO 1,PIANO 2,Tub Bells,",
 		"q=piano":                            "E.PIANO 1,PIANO 2,",
@@ -70,11 +74,11 @@ func TestFind(t *testing.T) {
 }
 
 func TestVoicesAreValidForADX7(t *testing.T) {
-	v := voice("X")
+	v := named("X")
 	for i := range v.Data[:118] {
 		v.Data[i] = 0xFF
 	}
-	_, _, data := ask(t, New([]Voice{v}), "")
+	_, _, data := ask(t, New([]Voice{v}, nothing), "")
 	for i, b := range data {
 		if b > 127 {
 			t.Fatalf("byte %d is %d", i, b)
@@ -82,5 +86,21 @@ func TestVoicesAreValidForADX7(t *testing.T) {
 	}
 	if data[11] != 0x0F || data[10] != 0x7F {
 		t.Errorf("curves %x, depth %x", data[11], data[10])
+	}
+}
+
+func TestBlockedVoicesAreLeftOut(t *testing.T) {
+	a, b := named("A"), named("B")
+	a.Data[0] = 1
+	renamed := named("C")
+	renamed.Data[0] = 1
+	blocked := map[string]bool{}
+	l := New([]Voice{a, b, renamed}, func() (map[string]bool, error) { return blocked, nil })
+	if got, _, _ := ask(t, l, ""); got != "A,B,C," {
+		t.Error(got)
+	}
+	blocked[voice.Key(a.Data)] = true // while it runs
+	if got, more, _ := ask(t, l, "limit=1"); got != "B," || more {
+		t.Error(got, more)
 	}
 }

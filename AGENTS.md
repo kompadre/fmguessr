@@ -172,6 +172,8 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - Every kind has a size limit (`maxDoc`), every account another one (`maxAccountBytes`), and `maxBody` ends the reading of a request.
 - `checkDocument` decides what is accepted and removes what must not be public (`jobs` name the user's recordings).
 - `GET /api/codebook?q=&limit=&offset=` (`pkg/library`) searches the codebook's voices by name and tag; the items look like those of `/api/shared`, with `voice_data` in them. Only the account whose name begins with `-codebook-for` (default `Kompadre`) gets in. Anybody can choose any name, so `Store.Reserve` keeps that one for the first account to take it.
+- Taking things down (`moderate.go`) is for whoever can log in to the machine: `server moderate -db FILE` lists the commands, and works while the server runs (`docker exec -it openpatches ./server moderate -db shared/openpatches.db list`). There is deliberately no request for it. `remove` hides an item from all but its owner (column `removed`, in `visible`), `block` refuses a sound: `voice.Key`, the exact settings without name, transpose and unused bits. Private and synced documents are not checked.
+- The matcher knows nothing of blocked voices, on purpose. If somebody complains that it serves their patch: `./index -drop KEY` takes it out of both codebooks (`server moderate codebook NAME` shows the key), then deploy them, and `block` the key.
 - Change the tables by a new entry in `steps`, never by editing `schema`: there is live data.
 
 **Server security:**

@@ -8,10 +8,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kompadre/fmguessr/pkg/voice"
 )
 
 const (
@@ -24,7 +27,7 @@ const (
 type Voice struct {
 	Name string
 	Tags []string
-	Data [128]byte
+	Data [voice.Size]byte
 }
 
 // item looks like one of GET /api/shared, with the voice in it.
@@ -35,17 +38,23 @@ type item struct {
 	Tags      []string `json:"tags"`
 	VoiceData string   `json:"voice_data"`
 
+	key    string
 	search string
 }
 
 // Library is the voices in the order of their names. It never changes, so
 // requests can share it.
-type Library struct{ items []item }
+type Library struct {
+	items   []item
+	blocked func() (map[string]bool, error)
+}
 
-func New(voices []Voice) *Library {
-	l := &Library{items: make([]item, 0, len(voices))}
+// New makes a library that leaves out the voices whose keys (voice.Key)
+// `blocked` returns. It is asked at every request.
+func New(voices []Voice, blocked func() (map[string]bool, error)) *Library {
+	l := &Library{items: make([]item, 0, len(voices)), blocked: blocked}
 	for _, v := range voices {
-		data := plain(v.Data)
+		data := voice.Plain(v.Data)
 		sum := sha256.Sum256(data[:])
 		l.items = append(l.items, item{
 			ID:        hex.EncodeToString(sum[:8]),
@@ -53,6 +62,7 @@ func New(voices []Voice) *Library {
 			Name:      v.Name,
 			Tags:      append([]string{}, v.Tags...), // [] rather than null
 			VoiceData: base64.StdEncoding.EncodeToString(data[:]),
+			key:       voice.Key(data),
 			search:    strings.ToLower(v.Name + "\n" + strings.Join(v.Tags, "\n")),
 		})
 	}
@@ -64,26 +74,13 @@ func New(voices []Voice) *Library {
 
 func (l *Library) Len() int { return len(l.items) }
 
-// plain clears the bits that mean nothing in a voice. The codebook sets some
-// of them (match.NudgeVoiceBytes), and the top bit must not be sent to a DX7.
-func plain(data [128]byte) [128]byte {
-	const operators, operatorSize, curves = 6, 17, 11
-	for op := range operators {
-		data[op*operatorSize+curves] &= 0x0F
-	}
-	for i := range data {
-		data[i] &= 0x7F
-	}
-	return data
-}
-
 // find returns the voices in which every word of the text occurs, in the name
 // or a tag, from an offset on, and whether there are more.
-func (l *Library) find(text string, offset, limit int) (found []item, more bool) {
+func (l *Library) find(text string, blocked map[string]bool, offset, limit int) (found []item, more bool) {
 	words := strings.Fields(strings.ToLower(text))
 	found = []item{}
 	for _, it := range l.items {
-		if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(it.search, w) }) {
+		if blocked[it.key] || slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(it.search, w) }) {
 			continue
 		}
 		if offset > 0 {
@@ -109,7 +106,13 @@ func (l *Library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	text := params.Get("q")
 	text = text[:min(len(text), maxQuery)]
-	items, more := l.find(text, number("offset", 0), max(1, min(number("limit", pageSize), maxPage)))
+	blocked, err := l.blocked()
+	if err != nil {
+		log.Printf("library: %v", err)
+		http.Error(w, `{"error":"The server could not do that"}`, http.StatusInternalServerError)
+		return
+	}
+	items, more := l.find(text, blocked, number("offset", 0), max(1, min(number("limit", pageSize), maxPage)))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "private, no-store")
 	_ = json.NewEncoder(w).Encode(map[string]any{"items": items, "more": more})

@@ -102,13 +102,13 @@ func (s *site) names(path, token string) string {
 
 type object = map[string]any
 
-var voice = base64.StdEncoding.EncodeToString(make([]byte, 128))
+var silence = base64.StdEncoding.EncodeToString(make([]byte, 128))
 
 func project(name string, tags ...string) object {
 	return object{"name": name, "author": "Ann", "tags": tags, "doc": object{
 		"kind": "openpatches.project", "schemaVersion": 3, "project": object{
 			"name": name, "bpm": 120, "sections": []any{object{"name": "A"}, object{"name": "B"}},
-			"tracks": []any{object{"name": "Bass", "voiceData": voice}, object{"name": "bare"}, object{"name": "Kit", "engine": "percussion"}},
+			"tracks": []any{object{"name": "Bass", "voiceData": silence}, object{"name": "bare"}, object{"name": "Kit", "engine": "percussion"}},
 			"jobs":   object{"job_1": object{"name": "my secret recording.wav"}},
 		},
 	}}
@@ -116,7 +116,7 @@ func project(name string, tags ...string) object {
 
 func patch(name string, tags ...string) object {
 	return object{"name": name, "tags": tags, "doc": object{
-		"kind": "openpatches.patch", "schemaVersion": 1, "patch": object{"name": name, "voice_data": voice},
+		"kind": "openpatches.patch", "schemaVersion": 1, "patch": object{"name": name, "voice_data": silence},
 	}}
 }
 
@@ -227,8 +227,8 @@ func TestRefusals(t *testing.T) {
 	}
 	for name, patches := range map[string]any{
 		"empty container": []any{}, "no patches": nil, "odd patches": "x",
-		"one bad patch": []any{object{"voice_data": voice}, object{"voice_data": "AAAA"}},
-		"too many":      slices.Repeat([]any{object{"voice_data": voice}}, maxPatches+1),
+		"one bad patch": []any{object{"voice_data": silence}, object{"voice_data": "AAAA"}},
+		"too many":      slices.Repeat([]any{object{"voice_data": silence}}, maxPatches+1),
 	} {
 		if code, got := s.call("POST", "/api/shared", token, container("x", patches)); code != 400 || got["error"] == "" {
 			t.Errorf("%s: %d %v", name, code, got)
@@ -452,7 +452,7 @@ func TestContainer(t *testing.T) {
 	s := newSite(t)
 	_, token := s.declared()
 	got := s.must(201, "POST", "/api/shared", token, container("Bank", []any{
-		object{"name": "Bell", "voice_data": voice}, object{"name": "Gong", "voice_data": voice}}))
+		object{"name": "Bell", "voice_data": silence}, object{"name": "Gong", "voice_data": silence}}))
 	if sum, _ := json.Marshal(got["summary"]); got["kind"] != "container" || string(sum) != `{"count":2,"patches":["Bell","Gong"]}` {
 		t.Errorf("published as %v", got)
 	}
@@ -460,7 +460,7 @@ func TestContainer(t *testing.T) {
 		t.Errorf("by kind: %q", got)
 	}
 	// A whole one, with the longest names, has room.
-	full := slices.Repeat([]any{object{"name": strings.Repeat("n", maxName), "voice_data": voice}}, maxPatches)
+	full := slices.Repeat([]any{object{"name": strings.Repeat("n", maxName), "voice_data": silence}}, maxPatches)
 	s.must(201, "POST", "/api/shared", token, container("Full", full))
 }
 
@@ -472,7 +472,7 @@ func TestSizeLimits(t *testing.T) {
 	bodies := map[string]func() (object, object){
 		KindPatch: func() (object, object) { b := patch("p"); return b, b["doc"].(object) },
 		KindContainer: func() (object, object) {
-			b := container("c", []any{object{"voice_data": voice}})
+			b := container("c", []any{object{"voice_data": silence}})
 			return b, b["doc"].(object)
 		},
 		KindProject: func() (object, object) { b := project("s"); return b, b["doc"].(object) },

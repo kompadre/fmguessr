@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kompadre/fmguessr/pkg/match"
+	"github.com/kompadre/fmguessr/pkg/voice"
 )
 
 // saveTestCodebook writes a fingerprint and a timbre codebook holding c under each name.
@@ -75,5 +76,26 @@ func TestMatchingNeverChangesCodebook(t *testing.T) {
 		if after, err := os.ReadFile(f); err != nil || !bytes.Equal(before[i], after) {
 			t.Errorf("matching changed %s (err %v)", filepath.Base(f), err)
 		}
+	}
+}
+
+func TestCodebookDrop(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	cb, tcb := &match.Codebook{}, &match.TimbreCodebook{}
+	var keys []string
+	for _, name := range []string{"A", "B", "C"} {
+		c := match.RandomCandidate(rng)
+		cb.Entries = append(cb.Entries, match.CodebookEntry{Name: name, Candidate: c})
+		tcb.Entries = append(tcb.Entries, match.TimbreCodebookEntry{Name: name, Candidate: c})
+		keys = append(keys, voice.Key([voice.Size]byte(c.Encode())))
+	}
+	if got := cb.Drop([]string{"0123456789abcdef"}); len(got) != 0 || len(cb.Entries) != 3 {
+		t.Errorf("an unknown key dropped %v", got)
+	}
+	if got := cb.Drop(keys[1:2]); len(got) != 1 || got[0] != "B" || len(cb.Entries) != 2 || cb.Entries[1].Name != "C" {
+		t.Errorf("dropped %v, %d left", got, len(cb.Entries))
+	}
+	if got := tcb.Drop(keys[:2]); len(got) != 2 || len(tcb.Entries) != 1 || tcb.Entries[0].Name != "C" {
+		t.Errorf("timbre: dropped %v, %d left", got, len(tcb.Entries))
 	}
 }

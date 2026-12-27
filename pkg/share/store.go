@@ -73,6 +73,7 @@ type Item struct {
 	Updated int64           `json:"updated"`
 	Mine    bool            `json:"mine,omitempty"`
 	Private bool            `json:"private,omitempty"` // nobody but the owner learns that it exists
+	Removed string          `json:"removed,omitempty"` // why it was taken down; the owner still sees it
 }
 
 // Query selects items. Every word of Text has to occur in the name, the
@@ -152,6 +153,13 @@ var steps = []string{
 	)`,
 	`ALTER TABLE accounts ADD COLUMN alias TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE accounts ADD COLUMN color TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE shared ADD COLUMN removed TEXT NOT NULL DEFAULT ''; -- why it was taken down (moderate.go)
+	 CREATE TABLE blocked (
+		key    TEXT PRIMARY KEY, -- voice.Key
+		name   TEXT NOT NULL,    -- only to tell them apart
+		reason TEXT NOT NULL,
+		since  INTEGER NOT NULL
+	 )`,
 }
 
 // Open opens the database at path and creates it if there is none.
@@ -443,16 +451,25 @@ func (s *Store) Publish(account int64, id string, it Item, doc []byte) (Item, er
 		if declared == 0 && !it.Private {
 			return ErrDeclare
 		}
+		if !it.Private {
+			if err := refuseBlocked(tx, doc); err != nil {
+				return err
+			}
+		}
 		if err := hasRoom(tx, account, len(doc), id, ""); err != nil {
 			return err
 		}
 		if id != "" {
-			err := tx.QueryRow("SELECT created FROM shared WHERE id = ? AND account_id = ? AND kind = ? AND private = ?", id, account, it.Kind, it.Private).Scan(&it.Created)
+			var removed string
+			err := tx.QueryRow("SELECT created, removed FROM shared WHERE id = ? AND account_id = ? AND kind = ? AND private = ?", id, account, it.Kind, it.Private).Scan(&it.Created, &removed)
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			if err != nil {
 				return fmt.Errorf("find item: %w", err)
+			}
+			if removed != "" {
+				return TakenDown("“" + it.Name + "” was taken down: " + removed)
 			}
 			it.ID = id
 		} else {
@@ -508,7 +525,7 @@ func hasRoom(tx *sql.Tx, account int64, size int, shared, synced string) error {
 }
 
 // visible is the condition for what an account (0 = nobody) may see.
-const visible = "(private = 0 OR account_id = ?)"
+const visible = "((private = 0 AND removed = '') OR account_id = ?)"
 
 // List returns the newest matching items first, and whether there are more.
 func (s *Store) List(q Query) (items []Item, more bool, err error) {
@@ -527,7 +544,7 @@ func (s *Store) List(q Query) (items []Item, more bool, err error) {
 		and("account_id = ?", q.Account)
 	}
 	args = append(args, q.Limit+1, q.Offset)
-	rows, err := s.db.Query(`SELECT id, kind, name, author, summary, size, created, updated, private, account_id = ?,
+	rows, err := s.db.Query(`SELECT id, kind, name, author, summary, size, created, updated, private, removed, account_id = ?,
 			(SELECT COALESCE(json_group_array(tag), '[]') FROM (SELECT tag FROM shared_tags WHERE shared_id = shared.id ORDER BY key))
 		FROM shared WHERE `+strings.Join(where, " AND ")+` ORDER BY updated DESC, id LIMIT ? OFFSET ?`, args...)
 	if err != nil {
@@ -538,7 +555,7 @@ func (s *Store) List(q Query) (items []Item, more bool, err error) {
 	for rows.Next() {
 		var it Item
 		var summary, tags string
-		if err := rows.Scan(&it.ID, &it.Kind, &it.Name, &it.Author, &summary, &it.Size, &it.Created, &it.Updated, &it.Private, &it.Mine, &tags); err != nil {
+		if err := rows.Scan(&it.ID, &it.Kind, &it.Name, &it.Author, &summary, &it.Size, &it.Created, &it.Updated, &it.Private, &it.Removed, &it.Mine, &tags); err != nil {
 			return nil, false, fmt.Errorf("read item: %w", err)
 		}
 		it.Summary = json.RawMessage(summary)

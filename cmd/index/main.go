@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -32,6 +33,8 @@ func main() {
 	refresh := flag.Bool("refresh", false, "recompute both codebooks from the stored patches after an engine or analysis change (no .syx files needed)")
 	syncTags := flag.Bool("sync-tags", false, "backfill tags for codebook entries that have none (no .syx files needed)")
 
+	drop := flag.String("drop", "", "take patches out of both codebooks by their keys, separated by commas (server moderate codebook NAME shows them)")
+
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s [flags] <syx_file_or_directory...>\n\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "Build or update an audio fingerprint codebook index from DX7 .syx bank files.\n\n")
@@ -45,7 +48,7 @@ func main() {
 	}
 	flag.Parse()
 
-	if flag.NArg() < 1 && !*syncTimbre && !*syncTags && !*refresh {
+	if flag.NArg() < 1 && !*syncTimbre && !*syncTags && !*refresh && *drop == "" {
 		flag.Usage()
 		os.Exit(1)
 	}
@@ -72,7 +75,11 @@ func main() {
 		}
 	}
 
-	if len(syxFiles) == 0 && !*syncTimbre && !*syncTags && !*refresh {
+	if *drop != "" && (len(syxFiles) > 0 || *overwrite || *syncTimbre || *syncTags || *refresh) {
+		fmt.Fprintln(os.Stderr, "-drop goes alone")
+		os.Exit(1)
+	}
+	if len(syxFiles) == 0 && !*syncTimbre && !*syncTags && !*refresh && *drop == "" {
 		fmt.Fprintf(os.Stderr, "No .syx files found.\n")
 		os.Exit(1)
 	}
@@ -86,6 +93,14 @@ func main() {
 	}
 	if *syncTimbre && *syncTimbrePath != "" {
 		timbrePath = *syncTimbrePath
+	}
+
+	if *drop != "" {
+		if err := dropPatches(*outPath, timbrePath, strings.Split(*drop, ",")); err != nil {
+			fmt.Fprintf(os.Stderr, "Nothing dropped: %v\n", err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	codebook := &match.Codebook{}
@@ -281,6 +296,33 @@ func main() {
 		fmt.Printf(" none")
 	}
 	fmt.Printf(" (%d untagged of %d)\n", untagged, len(codebook.Entries))
+}
+
+// dropPatches takes the patches with these keys (voice.Key) out of both
+// codebooks. Indexing their bank again would bring them back.
+func dropPatches(path, timbrePath string, keys []string) error {
+	codebook, err := match.LoadCodebook(path)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", path, err)
+	}
+	timbre, err := match.LoadTimbreCodebook(timbrePath)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", timbrePath, err)
+	}
+	names := codebook.Drop(keys)
+	timbreNames := timbre.Drop(keys)
+	if len(names)+len(timbreNames) == 0 {
+		return errors.New("no patch has such a key")
+	}
+	if err := codebook.Save(path); err != nil {
+		return fmt.Errorf("save %s: %w", path, err)
+	}
+	if err := timbre.Save(timbrePath); err != nil {
+		return fmt.Errorf("save %s: %w", timbrePath, err)
+	}
+	fmt.Printf("Dropped %q from %s (%d left)\nDropped %q from %s (%d left)\n",
+		names, path, len(codebook.Entries), timbreNames, timbrePath, len(timbre.Entries))
+	return nil
 }
 
 // parseTagNotes parses -tag-notes "low,medium,high" into three MIDI notes.

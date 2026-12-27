@@ -23,6 +23,7 @@ import (
 	"github.com/kompadre/fmguessr/pkg/library"
 	"github.com/kompadre/fmguessr/pkg/match"
 	"github.com/kompadre/fmguessr/pkg/share"
+	"github.com/kompadre/fmguessr/pkg/voice"
 )
 
 //go:embed data/model.onnx
@@ -1108,7 +1109,24 @@ func codebookVoices(path string) (voices []library.Voice) {
 	return voices
 }
 
+// findInCodebook lists patches for `server moderate codebook`.
+func findInCodebook(text string) (found []share.Voice) {
+	for _, v := range codebookVoices("dx7_codebook.bin") {
+		if strings.Contains(strings.ToLower(v.Name), strings.ToLower(text)) {
+			found = append(found, share.Voice{Name: v.Name, Key: voice.Key(v.Data)})
+		}
+	}
+	return found
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "moderate" {
+		if err := share.Moderate(os.Args[2:], findInCodebook, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	port := flag.Int("port", 8080, "server listening port")
 	maxQueue := flag.Int("max-queue", 5, "maximum pending jobs in queue")
 	generations := flag.Int("generations", 20, "GA generations")
@@ -1190,7 +1208,7 @@ func main() {
 		api := share.NewAPI(store)
 		api.Register(mux)
 		if voices := codebookVoices(*codebookPath); *codebookFor != "" && len(voices) > 0 {
-			mux.Handle("GET /api/codebook", api.OnlyReserved(library.New(voices)))
+			mux.Handle("GET /api/codebook", api.OnlyReserved(library.New(voices, store.Blocked)))
 			fmt.Printf("  Codebook search: %d voices, for the account named %s…\n", len(voices), *codebookFor)
 		}
 		fmt.Printf("  Shared projects: %s\n", *dbPath)

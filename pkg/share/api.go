@@ -77,7 +77,10 @@ func refuse(w http.ResponseWriter, status int, message string) {
 
 // fail answers for an error of the store.
 func fail(w http.ResponseWriter, err error) {
+	var down TakenDown
 	switch {
+	case errors.As(err, &down):
+		refuse(w, http.StatusUnavailableForLegalReasons, down.Error())
 	case errors.Is(err, ErrNotFound):
 		refuse(w, http.StatusNotFound, "There is no such item, or it is not yours")
 	case errors.Is(err, ErrDeclare):
