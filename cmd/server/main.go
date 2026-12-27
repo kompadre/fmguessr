@@ -1205,6 +1205,13 @@ func main() {
 			log.Fatalf("FATAL: shared projects: %v\n", err)
 		}
 		store.Reserve(*codebookFor)
+		go func() {
+			for ; ; time.Sleep(24 * time.Hour) {
+				if err := store.Tidy(); err != nil {
+					log.Printf("share: %v", err)
+				}
+			}
+		}()
 		api := share.NewAPI(store)
 		api.Register(mux)
 		if voices := codebookVoices(*codebookPath); *codebookFor != "" && len(voices) > 0 {

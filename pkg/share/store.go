@@ -160,6 +160,16 @@ var steps = []string{
 		reason TEXT NOT NULL,
 		since  INTEGER NOT NULL
 	 )`,
+	`CREATE TABLE reports (
+		id        INTEGER PRIMARY KEY AUTOINCREMENT,
+		code_hash BLOB NOT NULL UNIQUE,
+		shared_id TEXT NOT NULL, -- "" = about no item; the item may be gone
+		name      TEXT NOT NULL, -- of the item
+		text      TEXT NOT NULL,
+		answer    TEXT NOT NULL DEFAULT '',
+		created   INTEGER NOT NULL,
+		closed    INTEGER NOT NULL DEFAULT 0
+	)`,
 }
 
 // Open opens the database at path and creates it if there is none.
@@ -364,6 +374,7 @@ type Profile struct {
 	Declared bool   `json:"declared"` // to be responsible for what they share
 	Alias    string `json:"alias"`    // the name others see; "" = none chosen
 	Color    string `json:"color"`
+	Reports  *int   `json:"reports,omitempty"` // how many are open; only for the reserved account
 }
 
 func (s *Store) Profile(account int64) (Profile, error) {

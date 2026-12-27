@@ -24,13 +24,15 @@ const (
 )
 
 // API serves a Store under /api/account, /api/login, /api/logout,
-// /api/shared and /api/synced (sync.go).
+// /api/shared, /api/synced (sync.go) and /api/report (report.go).
 type API struct {
 	store    *Store
 	accounts *limiter
 	logins   *limiter
 	writes   *limiter
 	syncs    *limiter
+	reports  *limiter
+	answers  *limiter
 	hashing  chan struct{} // codes are slow to hash: two at a time
 }
 
@@ -41,6 +43,8 @@ func NewAPI(store *Store) *API {
 		logins:   newLimiter(10, 10*time.Minute),
 		writes:   newLimiter(60, time.Hour),
 		syncs:    newLimiter(300, time.Hour),
+		reports:  newLimiter(5, time.Hour),
+		answers:  newLimiter(20, 10*time.Minute),
 		hashing:  make(chan struct{}, 2),
 	}
 }
@@ -58,6 +62,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/shared/{id}", a.document)
 	mux.HandleFunc("PUT /api/shared/{id}", a.publish)
 	mux.HandleFunc("DELETE /api/shared/{id}", a.remove)
+	mux.HandleFunc("POST /api/report", a.report)
+	mux.HandleFunc("POST /api/report/answer", a.answer)
 	mux.HandleFunc("GET /api/synced", a.listSynced)
 	mux.HandleFunc("GET /api/synced/{id}", a.getSynced)
 	mux.HandleFunc("PUT /api/synced/{id}", a.putSynced)
@@ -167,6 +173,16 @@ func (a *API) describeAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err := a.store.Profile(id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	operator, err := a.store.HoldsReserved(id)
+	if err == nil && operator {
+		var n int
+		n, err = a.store.openReports()
+		p.Reports = &n
+	}
 	if err != nil {
 		fail(w, err)
 		return

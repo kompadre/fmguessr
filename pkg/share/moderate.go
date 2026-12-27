@@ -183,6 +183,11 @@ const moderateHelp = `Usage: server moderate -db FILE COMMAND
   block KEY [REASON]      the same for a key from "voices" or "codebook"
   unblock KEY             allow it again
   blocked                 the sounds that are refused
+
+  reports                 the messages from the site, open ones first
+  show N                  one of them in full
+  answer N TEXT           what its sender reads with their code
+  close N                 done with it; deleted after 90 days
 `
 
 const defaultReason = "somebody else has a claim to it"
@@ -234,6 +239,8 @@ func (m *moderator) run(command string, args []string) error {
 		return m.list(strings.ToLower(strings.Join(args, " ")))
 	case "blocked":
 		return m.listBlocked()
+	case "reports":
+		return m.listReports()
 	}
 	if first == "" {
 		fmt.Fprint(m.out, moderateHelp)
@@ -262,6 +269,22 @@ func (m *moderator) run(command string, args []string) error {
 			return err
 		}
 		m.say("%s may be shared again. What was hidden stays so until you restore it.", first)
+	case "show":
+		return m.showReport(first)
+	case "answer":
+		text := cleanText(strings.Join(args[1:], " "), maxReport)
+		if text == "" {
+			return errors.New("the answer is empty")
+		}
+		if err := m.store.one("UPDATE reports SET answer = ? WHERE id = ?", text, first); err != nil {
+			return err
+		}
+		m.say("Answered. It stays open until: close %s", first)
+	case "close":
+		if err := m.store.one("UPDATE reports SET closed = ? WHERE id = ? AND closed = 0", m.store.now().UnixMilli(), first); err != nil {
+			return err
+		}
+		m.say("Closed.")
 	default:
 		fmt.Fprint(m.out, moderateHelp)
 		return fmt.Errorf("no command %q", command)
