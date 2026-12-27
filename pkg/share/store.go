@@ -41,6 +41,7 @@ var (
 	ErrFull     = errors.New("full")
 	ErrCode     = errors.New("no account with that code")
 	ErrDeclare  = errors.New("not declared")
+	ErrTaken    = errors.New("name taken")
 )
 
 // The BIP-39 English word list: 2048 common words, no two of which start
@@ -92,8 +93,9 @@ type TagCount struct {
 }
 
 type Store struct {
-	db  *sql.DB
-	now func() time.Time
+	db       *sql.DB
+	now      func() time.Time
+	reserved string // see Reserve
 }
 
 // The tables of version 1; migrate brings them up to date.
@@ -364,11 +366,55 @@ func (s *Store) Profile(account int64) (Profile, error) {
 	return p, nil
 }
 
+// SetName refuses a name that is reserved and held by another account.
 func (s *Store) SetName(account int64, alias, color string) error {
-	if _, err := s.db.Exec("UPDATE accounts SET alias = ?, color = ? WHERE id = ?", alias, color, account); err != nil {
-		return fmt.Errorf("name account: %w", err)
+	return s.tx(func(tx *sql.Tx) error {
+		if hasPrefixFold(alias, s.reserved) {
+			switch holder, err := s.holder(tx); {
+			case err != nil:
+				return err
+			case holder != 0 && holder != account:
+				return ErrTaken
+			}
+		}
+		if _, err := tx.Exec("UPDATE accounts SET alias = ?, color = ? WHERE id = ?", alias, color, account); err != nil {
+			return fmt.Errorf("name account: %w", err)
+		}
+		return nil
+	})
+}
+
+// Reserve keeps names that begin like this for one account, the first to take
+// one. Names prove nothing otherwise: anybody can choose any. Call it before
+// the store is used.
+func (s *Store) Reserve(prefix string) { s.reserved = prefix }
+
+// HoldsReserved tells whether the account is the one with the reserved name.
+func (s *Store) HoldsReserved(account int64) (bool, error) {
+	holder, err := s.holder(s.db)
+	return err == nil && holder != 0 && holder == account, err
+}
+
+// holder returns the account with the reserved name, or 0. If several took it
+// before it was reserved, it is the oldest.
+func (s *Store) holder(db interface {
+	QueryRow(query string, args ...any) *sql.Row
+}) (id int64, err error) {
+	if s.reserved == "" {
+		return 0, nil
 	}
-	return nil
+	err = db.QueryRow("SELECT id FROM accounts WHERE lower(substr(alias, 1, length(?1))) = lower(?1) ORDER BY id LIMIT 1", s.reserved).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("find the reserved name: %w", err)
+	}
+	return id, nil
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return prefix != "" && len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 // Declare records that declaration, once.

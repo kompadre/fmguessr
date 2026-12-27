@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kompadre/fmguessr/pkg/library"
 	"github.com/kompadre/fmguessr/pkg/match"
 	"github.com/kompadre/fmguessr/pkg/share"
 )
@@ -1092,6 +1093,21 @@ func fileExists(p string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// codebookVoices returns what GET /api/codebook searches.
+func codebookVoices(path string) (voices []library.Voice) {
+	for _, e := range match.LibraryEntries(path) {
+		v := library.Voice{Name: e.Name}
+		if copy(v.Data[:], e.Candidate.Encode()) != len(v.Data) {
+			continue
+		}
+		if e.Tags != 0 {
+			v.Tags = strings.Split(e.Tags.String(), "+")
+		}
+		voices = append(voices, v)
+	}
+	return voices
+}
+
 func main() {
 	port := flag.Int("port", 8080, "server listening port")
 	maxQueue := flag.Int("max-queue", 5, "maximum pending jobs in queue")
@@ -1103,6 +1119,7 @@ func main() {
 	budgetSeconds := flag.Float64("budget-seconds", 0, "stop matching after N seconds (0=unlimited)")
 	exportDir := flag.String("exports", "./exports", "path to export directory for static files")
 	dbPath := flag.String("db", "", "path to the SQLite database of shared projects (empty: no sharing)")
+	codebookFor := flag.String("codebook-for", "Kompadre", "who may search the codebook: the account whose name begins like this; the name is reserved for the first to take it (empty: nobody)")
 	optMargin := flag.Float64("opt-margin", 0.3, "skip optimization on candidates worse than best * (1 + margin)")
 
 	flag.Parse()
@@ -1169,7 +1186,13 @@ func main() {
 		if err != nil {
 			log.Fatalf("FATAL: shared projects: %v\n", err)
 		}
-		share.NewAPI(store).Register(mux)
+		store.Reserve(*codebookFor)
+		api := share.NewAPI(store)
+		api.Register(mux)
+		if voices := codebookVoices(*codebookPath); *codebookFor != "" && len(voices) > 0 {
+			mux.Handle("GET /api/codebook", api.OnlyReserved(library.New(voices)))
+			fmt.Printf("  Codebook search: %d voices, for the account named %s…\n", len(voices), *codebookFor)
+		}
 		fmt.Printf("  Shared projects: %s\n", *dbPath)
 	}
 	mux.HandleFunc("/exports/", server.handleExports)

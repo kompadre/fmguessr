@@ -82,6 +82,8 @@ func fail(w http.ResponseWriter, err error) {
 		refuse(w, http.StatusNotFound, "There is no such item, or it is not yours")
 	case errors.Is(err, ErrDeclare):
 		refuse(w, http.StatusForbidden, "Declare first that you are responsible for what you share")
+	case errors.Is(err, ErrTaken):
+		refuse(w, http.StatusConflict, "That name is taken")
 	case errors.Is(err, ErrFull):
 		refuse(w, http.StatusInsufficientStorage, "There is no room for more: remove something you shared or saved before")
 	default:
@@ -121,6 +123,25 @@ func (a *API) account(w http.ResponseWriter, r *http.Request, must bool) (id int
 		return 0, false
 	}
 	return 0, true
+}
+
+// OnlyReserved lets only the account with the reserved name (Store.Reserve)
+// through to a handler.
+func (a *API) OnlyReserved(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := a.account(w, r, true)
+		if !ok {
+			return
+		}
+		switch may, err := a.store.HoldsReserved(id); {
+		case err != nil:
+			fail(w, err)
+		case !may:
+			refuse(w, http.StatusForbidden, "This is not open to your account")
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {

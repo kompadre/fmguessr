@@ -629,6 +629,54 @@ func TestName(t *testing.T) {
 	s.must(401, "PUT", at, "", object{"alias": "Ann"})
 }
 
+func TestReservedName(t *testing.T) {
+	s := newSite(t)
+	s.store.Reserve("Kompadre")
+	s.mux.Handle("GET /api/secret", s.api.OnlyReserved(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, object{"open": true})
+	})))
+	code, owner := s.account()
+	_, other := s.account()
+	at := "/api/account"
+	name := func(status int, token, alias string) {
+		t.Helper()
+		s.must(status, "PUT", at, token, object{"alias": alias})
+	}
+
+	s.must(401, "GET", "/api/secret", "", nil)
+	s.must(401, "GET", "/api/secret", "nonsense", nil)
+	s.must(403, "GET", "/api/secret", owner, nil) // Nobody has the name yet
+	name(204, other, "Not Kompadre")
+	s.must(403, "GET", "/api/secret", other, nil)
+
+	name(204, owner, "Kompadre on tour")
+	s.must(200, "GET", "/api/secret", owner, nil)
+	for _, alias := range []string{"Kompadre", "kompadre", "KOMPADRE 2", "Kompadre on tour", " \u202eKompadre"} {
+		name(409, other, alias)
+	}
+	s.must(403, "GET", "/api/secret", other, nil)
+	if got := s.must(200, "GET", at, other, nil); got["alias"] != "Not Kompadre" {
+		t.Errorf("the other account is now %v", got["alias"])
+	}
+	name(204, owner, "kompadre") // The owner may change it
+	elsewhere := s.must(200, "POST", "/api/login", "", object{"code": code})["token"].(string)
+	s.must(200, "GET", "/api/secret", elsewhere, nil)
+
+	name(204, owner, "Someone") // And give it up
+	s.must(403, "GET", "/api/secret", owner, nil)
+	name(204, other, "Kompadre")
+	s.must(200, "GET", "/api/secret", other, nil)
+	name(409, owner, "Kompadre")
+
+	// Several had it before it was reserved: only the oldest counts.
+	s.store.Reserve("")
+	name(204, owner, "Kompadre")
+	s.must(403, "GET", "/api/secret", owner, nil) // Nothing reserved, nobody gets in
+	s.store.Reserve("Kompadre")
+	s.must(200, "GET", "/api/secret", owner, nil)
+	s.must(403, "GET", "/api/secret", other, nil)
+}
+
 // A database of the first version is brought up to date with all it holds.
 func TestMigrateFromVersion1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "share.db")

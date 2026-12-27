@@ -171,6 +171,7 @@ These four are `defaultSteps`. With the same number of renders they beat the old
 - Synced projects (`sync.go`) are apart from the shared items. An upload names the version it was made from; any other current version refuses it (409), so nothing is overwritten unseen.
 - Every kind has a size limit (`maxDoc`), every account another one (`maxAccountBytes`), and `maxBody` ends the reading of a request.
 - `checkDocument` decides what is accepted and removes what must not be public (`jobs` name the user's recordings).
+- `GET /api/codebook?q=&limit=&offset=` (`pkg/library`) searches the codebook's voices by name and tag; the items look like those of `/api/shared`, with `voice_data` in them. Only the account whose name begins with `-codebook-for` (default `Kompadre`) gets in. Anybody can choose any name, so `Store.Reserve` keeps that one for the first account to take it.
 - Change the tables by a new entry in `steps`, never by editing `schema`: there is live data.
 
 **Server security:**

@@ -163,6 +163,14 @@ func loadCodebooksOnce(codebookPath string, verbose bool) loadedCodebooks {
 	return cb
 }
 
+// LibraryEntries loads the codebook for browsing. The entries are read only.
+func LibraryEntries(codebookPath string) []CodebookEntry {
+	if cb := loadCodebooksOnce(codebookPath, false).fp; cb != nil {
+		return cb.Entries
+	}
+	return nil
+}
+
 // defaultSteps is what finds the best patches for the renders it takes. The benchmark gave the
 // other steps no part in that: with the same number of renders, these beat all of the older ones
 // together on 37 of 40 sounds. Those run only when Config.Steps names them.
