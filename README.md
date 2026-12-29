@@ -170,4 +170,5 @@ The matcher produces 4 result categories:
 
 ## License
 
-MIT
+MIT, except for the DX7 engine. That is [msfa-engine](https://github.com/kompadre/msfa-engine), based on
+[msfa](https://github.com/google/music-synthesizer-for-android) by Raph Levien at Google, under the Apache License 2.0.
